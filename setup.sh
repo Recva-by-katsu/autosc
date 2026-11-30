@@ -317,15 +317,15 @@ echo "   --------------------------------------------------------------" | tee -
 echo ""  | tee -a log-install.txt
 echo "   >>> Server Information & Other Features"  | tee -a log-install.txt
 echo "   - Timezone                : Asia/Jakarta (GMT +7)"  | tee -a log-install.txt
-echo "   - Fail2Ban                : [ON]"  | tee -a log-install.txt
-echo "   - Dflate                  : [ON]"  | tee -a log-install.txt
+echo "   - Fail2Ban (SSHD+Dropbear): [ON]"  | tee -a log-install.txt
+echo "   - PAM MaxLogins Limit     : [ON]"  | tee -a log-install.txt
 echo "   - IPtables                : [ON]"  | tee -a log-install.txt
 echo "   - Auto-Reboot             : [ON]"  | tee -a log-install.txt
 echo "   - IPv6                    : [OFF]"  | tee -a log-install.txt
 echo "   - Auto Reboot On           : $aureb:00 $gg GMT +7" | tee -a log-install.txt
 echo "   - Custom Path " | tee -a log-install.txt
 echo "   - Auto Backup Data" | tee -a log-install.txt
-echo "   - AutoKill Multi Login User" | tee -a log-install.txt
+echo "   - PAM Concurrent Login Guard" | tee -a log-install.txt
 echo "   - Auto Delete Expired Account" | tee -a log-install.txt
 echo "   - Fully Automatic Script" | tee -a log-install.txt
 echo "   - VPS Settings" | tee -a log-install.txt

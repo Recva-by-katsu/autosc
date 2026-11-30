@@ -60,8 +60,8 @@ echo -e "Link GRPC : ${trojanlink1}" | tee -a /etc/log-create-user.log
 echo "" | tee -a /etc/log-create-user.log
 
 ###################################
-TOKEN=$(cat /etc/lukman/bot_token)
-CHAT_ID="-1001826411896"
+TOKEN=$(cat /etc/lukman/bot_token 2>/dev/null || true)
+CHAT_ID=$(cat /etc/lukman/chat_id 2>/dev/null || true)
 
 input_file="/etc/xray/domain"
 output=""
@@ -82,5 +82,7 @@ MESSAGE="<pre>┌─────────────────────
 └─────────────────────────┘</pre>"
 
 MESSAGE=$(echo "$MESSAGE" | sed "s/\$lastdomain/$lastdomain/g" | sed "s/\$user/$user/g")
-curl -s -X POST "https://api.telegram.org/bot$TOKEN/sendMessage" -d "chat_id=$CHAT_ID" -d "parse_mode=HTML" -d "text=$MESSAGE" > /dev/null
+if [[ -n "$TOKEN" && -n "$CHAT_ID" ]]; then
+    curl -s -X POST "https://api.telegram.org/bot$TOKEN/sendMessage" -d "chat_id=$CHAT_ID" -d "parse_mode=HTML" -d "text=$MESSAGE" > /dev/null
+fi
 ###################################

@@ -159,10 +159,10 @@ location / {
 }
 EOF
 cat >"$HEALTHY/etc/squid/squid.conf" <<'EOF'
-acl SSL_ports port 443
-acl Safe_ports port 80 443
-acl Safe_ports port 1025-65535
-http_access allow all
+acl to_vps dst 127.0.0.0/8 ::1/128
+acl SSL_ports port 22 69 80 109 110 143 222 442 443 777 1194 2082 2095 2096 8080 8880 50000
+acl Safe_ports port 22 69 80 109 110 143 222 442 443 777 1194 2082 2095 2096 8080 8880 50000
+http_access allow to_vps
 http_access deny all
 EOF
 mkdir -p "$HEALTHY/usr/bin"
@@ -228,9 +228,11 @@ check_contains "proxy_buffering dimatikan" "$FIXROOT/etc/nginx/conf.d/xray.conf"
 check_contains "unit udpgw dibuat" "$FIXROOT/etc/systemd/system/badvpn-udpgw@.service" "Restart=always"
 check_contains "udpgw memakai port template %i" "$FIXROOT/etc/systemd/system/badvpn-udpgw@.service" "%i"
 check_contains "ws-stunnel timeout dinaikkan" "$FIXROOT/usr/local/bin/ws-stunnel" "TIMEOUT = 300"
-check_contains "squid membuka akses client" "$FIXROOT/etc/squid/squid.conf" "http_access allow all"
-check_contains "squid mengizinkan CONNECT port game" "$FIXROOT/etc/squid/squid.conf" "acl SSL_ports port 1025-65535"
+check_contains "squid membatasi tujuan ke VPS" "$FIXROOT/etc/squid/squid.conf" "http_access allow to_vps"
+check_absent "squid tidak lagi open proxy allow all" "$FIXROOT/etc/squid/squid.conf" "http_access allow all"
+check_contains "squid mengizinkan CONNECT port tunnel" "$FIXROOT/etc/squid/squid.conf" "acl SSL_ports port 22 69 80 109"
 check_contains "fail2ban jail.local dibuat" "$FIXROOT/etc/fail2ban/jail.local" "ignoreip"
+check_contains "fail2ban melindungi dropbear" "$FIXROOT/etc/fail2ban/jail.local" "[dropbear]"
 check_contains "openvpn mtu 1400" "$FIXROOT/etc/openvpn/server/server-udp-2200.conf" "tun-mtu 1400"
 check_contains "openvpn mssfix" "$FIXROOT/etc/openvpn/server/server-udp-2200.conf" "mssfix 1360"
 check_contains "ip_forward persisten" "$FIXROOT/etc/sysctl.d/99-katsutun-game.conf" "net.ipv4.ip_forward=1"

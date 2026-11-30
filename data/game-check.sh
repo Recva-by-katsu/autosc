@@ -219,58 +219,75 @@ fix_ws_timeout() {
 }
 
 fix_squid() {
-    local conf; conf=$(p /etc/squid/squid.conf)
+    local conf vps_ip ssh_acl="#acl SSH dst xxxxxxxxx" ssh_allow="#http_access allow SSH"
+    conf=$(p /etc/squid/squid.conf)
     [ -f "$conf" ] || { kept "squid tidak terpasang"; return 0; }
-    if grep -q 'http_access allow all' "$conf"; then
-        kept "squid sudah mengizinkan client luar"
+    if grep -qE '^[[:space:]]*http_access[[:space:]]+allow[[:space:]]+(to_vps|SSH)\b' "$conf" &&
+       ! grep -qE '^[[:space:]]*http_access[[:space:]]+allow[[:space:]]+all\b' "$conf"; then
+        kept "squid sudah membatasi tujuan ke layanan tunnel VPS (bukan open proxy)"
         return 0
     fi
+    for ipf in "$(p /etc/lukman/ip)" "$(p /etc/myipvps)"; do
+        [ -r "$ipf" ] || continue
+        vps_ip=$(head -n1 "$ipf" 2>/dev/null | tr -d '[:space:]')
+        if [[ "$vps_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$vps_ip" != 127.* ]]; then
+            ssh_acl="acl SSH dst $vps_ip/32"
+            ssh_allow="http_access allow SSH"
+            break
+        fi
+    done
     backup "$conf"
-    cat >"$conf" <<'SQUID'
-# KatsuTun Premium - squid proxy (dipasang oleh katsu-gamecheck --fix)
+    cat >"$conf" <<SQUID
+# KatsuTun Premium - squid proxy khusus tunnel VPS (dipasang oleh katsu-gamecheck --fix)
 http_port 3128
 visible_hostname katsutun
 via off
 forwarded_for delete
 
-acl all src all
-acl localhost src 127.0.0.1/32
-acl SSL_ports port 443
-acl SSL_ports port 1025-65535
-acl Safe_ports port 80 21 443 70 210 280 488 591 777 1025-65535
+acl localhost src 127.0.0.1/32 ::1/128
+acl to_vps dst 127.0.0.0/8 ::1/128
+$ssh_acl
+
+acl SSL_ports port 22 69 80 109 110 143 222 442 443 777 1194 2082 2095 2096 8080 8880 50000
+acl Safe_ports port 22 69 80 109 110 143 222 442 443 777 1194 2082 2095 2096 8080 8880 50000
 acl CONNECT method CONNECT
 
 http_access deny !Safe_ports
 http_access deny CONNECT !SSL_ports
 http_access allow localhost manager
 http_access deny manager
-http_access allow localhost
-http_access allow all
+http_access allow to_vps
+$ssh_allow
 http_access deny all
 
 cache deny all
-access_log none
+access_log daemon:/var/log/squid/access.log squid
 cache_log /var/log/squid/cache.log
 SQUID
-    changed "squid: template bawaan (deny all) diganti config panel"
+    changed "squid: dikunci hanya ke port tunnel VPS sendiri (open proxy ditutup)"
     svc_restart squid
 }
 
 fix_fail2ban() {
     local jail; jail=$(p /etc/fail2ban/jail.local)
-    if [ -f "$jail" ] && grep -qE '^[[:space:]]*ignoreip' "$jail"; then
-        kept "fail2ban sudah punya ignoreip"
+    if [ -f "$jail" ] && grep -qE '^[[:space:]]*ignoreip' "$jail" && grep -qE '^\[dropbear\]' "$jail"; then
+        kept "fail2ban sudah punya ignoreip + proteksi sshd & dropbear"
         return 0
     fi
     if [ -f "$jail" ]; then
         backup "$jail"
-        printf '\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n' >>"$jail"
-        changed "fail2ban: ignoreip + bantime 1 jam ditambahkan ke jail.local"
+        if ! grep -qE '^[[:space:]]*ignoreip' "$jail"; then
+            printf '\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n' >>"$jail"
+        fi
+        if ! grep -qE '^\[dropbear\]' "$jail"; then
+            printf '\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69\nmaxretry = 5\n' >>"$jail"
+        fi
+        changed "fail2ban: ignoreip + proteksi dropbear ditambahkan ke jail.local"
     else
         [ -d "$(p /etc/fail2ban)" ] || { kept "fail2ban tidak terpasang"; return 0; }
         mkdir -p "$(dirname "$jail")"
-        printf '# KatsuTun Premium - jail.local\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n\n[sshd]\nenabled = true\nmaxretry = 5\n' >"$jail"
-        changed "fail2ban: jail.local dibuat (ban 1 jam, whitelist localhost)"
+        printf '# KatsuTun Premium - jail.local\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n\n[sshd]\nenabled = true\nmaxretry = 5\n\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69\nmaxretry = 5\n' >"$jail"
+        changed "fail2ban: jail.local dibuat (sshd + dropbear, ban 1 jam, whitelist localhost)"
     fi
     svc_restart fail2ban
 }
@@ -748,15 +765,19 @@ if svc_active squid; then
     ok "squid: active"
     http_port=$(grep -E '^[[:space:]]*http_port[[:space:]]' "$(p /etc/squid/squid.conf)" 2>/dev/null | awk '{print $2}' | tr '\n' ' ')
     note "http_port: ${http_port:-3128 (default)}"
-    if grep -qE '^[[:space:]]*http_access[[:space:]]+deny[[:space:]]+all' "$(p /etc/squid/squid.conf)" 2>/dev/null &&
-       ! grep -qE '^[[:space:]]*http_access[[:space:]]+allow[[:space:]]+all' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
+    if grep -qE '^[[:space:]]*http_access[[:space:]]+allow[[:space:]]+all\b' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
+        bad "squid terbuka sebagai open proxy (http_access allow all)" \
+            "bot internet dapat menyedot bandwidth ratusan GB tanpa akun - tutup dengan: katsu-gamecheck --fix"
+    elif grep -qE '^[[:space:]]*http_access[[:space:]]+allow[[:space:]]+(to_vps|SSH)\b' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
+        ok "squid membatasi tujuan hanya ke layanan tunnel VPS (bukan open proxy)"
+    elif grep -qE '^[[:space:]]*http_access[[:space:]]+deny[[:space:]]+all\b' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
         bad "squid hanya mengizinkan localhost (http_access deny all)" \
-            "client dari internet dapat 403. Ini perilaku bawaan template yang ikut terpasang"
+            "client dari internet dapat 403. Jalankan katsu-gamecheck --fix agar tujuan ke VPS diizinkan"
     else
-        ok "squid punya aturan allow untuk client"
+        ok "squid punya aturan allow terbatas untuk client"
     fi
-    if ! grep -qE '^[[:space:]]*acl[[:space:]]+SSL_ports[[:space:]]+port[[:space:]]+.*(1025-65535|[0-9]{4,5})' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
-        warn "CONNECT hanya diizinkan ke port 443" "tunnel TCP ke port game (mis. 30000+) ditolak squid"
+    if ! grep -qE '^[[:space:]]*acl[[:space:]]+SSL_ports[[:space:]]+port[[:space:]]+.*(109|1194|1025-65535|[0-9]{4,5})' "$(p /etc/squid/squid.conf)" 2>/dev/null; then
+        warn "CONNECT hanya diizinkan ke port 443" "tunnel TCP ke port SSH/OpenVPN (mis. 109/1194) ditolak squid"
     fi
 else
     note "squid tidak aktif (abaikan kalau tidak memakai proxy HTTP)"

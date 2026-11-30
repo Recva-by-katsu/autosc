@@ -57,7 +57,9 @@ shadowsockslink1="ss://${shadowsocks_base64e}@$domain:$tls?plugin=xray-plugin;mu
 systemctl restart xray
 rm -rf /tmp/log
 rm -rf /tmp/log1
-cat > /home/vps/public_html/ss-ws/ss-$user.txt <<-END
+ss_token=$(</dev/urandom tr -dc 'a-z0-9' | head -c 12)
+mkdir -p /home/vps/public_html/ss-ws
+cat > "/home/vps/public_html/ss-ws/ss-${user}-${ss_token}.txt" <<-END
 # sodosok ws
 {
  "dns": {
@@ -290,7 +292,7 @@ ui_line "${WH}ServiceName ${COLOR1}: ${WH}ss-grpc"
 ui_card_end
 ui_copy "Link WebSocket TLS" "$shadowsockslink"
 ui_copy "Link gRPC" "$shadowsockslink1"
-ui_copy "Link JSON" "http://${domain}:81/ss-ws/ss-$user.txt"
+ui_copy "Link JSON" "http://${domain}:81/ss-ws/ss-${user}-${ss_token}.txt"
 echo ""
 ui_pause
 menu-ss
@@ -352,7 +354,7 @@ function delssws(){
     clear
 NUMBER_OF_CLIENTS=$(grep -c -E "^## " "/etc/xray/config.json")
 if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
-ui_title "DELETE TROJAN USER"
+ui_title "DELETE SSWS USER"
 ui_card_start
 ui_line "${COLOR1}• ${WH}You Dont have any existing clients!${NC}"
 ui_card_end
@@ -361,7 +363,7 @@ ui_pause
 menu-ss
 fi
 clear
-ui_title "DELETE TROJAN USER"
+ui_title "DELETE SSWS USER"
 ui_card_start
 grep -E "^## " "/etc/xray/config.json" | cut -d ' ' -f 2-3 | column -t | sort | uniq | nl
 ui_blank
@@ -375,9 +377,9 @@ else
 exp=$(grep -wE "^## $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
 sed -i "/^## $user $exp/,/^},{/d" /etc/xray/config.json
 systemctl restart xray > /dev/null 2>&1
-rm /home/vps/public_html/ss-ws/ss-$user.txt
+rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt
 clear
-ui_title "DELETE TROJAN USER"
+ui_title "DELETE SSWS USER"
 ui_card_start
 ui_line "${COLOR1}• ${WH}Accound Delete Successfully"
 ui_blank

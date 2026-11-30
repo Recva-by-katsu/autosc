@@ -13,7 +13,12 @@ clear
 ui_title "INFO BANDWITH USAGE"
 ui_card_start
 echo -e ""
-vnstat
+IFACE=$(ip -o -4 route show to default 2>/dev/null | awk '{print $5; exit}')
+if [ -n "$IFACE" ]; then
+    vnstat -i "$IFACE" 2>/dev/null || vnstat
+else
+    vnstat
+fi
 echo -e ""
 ui_card_end
 echo -e ""

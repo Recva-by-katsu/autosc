@@ -78,12 +78,20 @@ check "$xray" 'chmod 644 /etc/xray/xray.crt' "xray.crt bisa dibaca www-data"
 check "$xray" 'chmod 640 /etc/xray/xray.key' "xray.key 640 (tidak world-readable)"
 check "$xray" 'User=www-data' "service tetap berjalan sebagai www-data"
 
+echo "== ins-xray.sh: sniffing anti-BitTorrent aktif di semua 8 inbound"
+sniff_count=$(grep -c '"sniffing"' "$xray" || true)
+if [ "$sniff_count" -eq 8 ]; then
+    ok "semua 8 inbound Xray mengaktifkan sniffing"
+else
+    fail "jumlah blok sniffing = $sniff_count (harus 8)"
+fi
+
 echo "== bug lain di log"
 check_not "$xray" 'systemctl enable chronyd' "tidak lagi memakai alias chronyd.service"
 check "$xray" 'systemctl enable --now chrony' "chrony di-enable dengan unit yang benar"
 check "$sshvpn" 'organization="KatsuTun Premium"' "teks banner di-quote (bukan perintah)"
 check "$sshvpn" 'systemctl enable stunnel4' "stunnel4 di-enable agar hidup setelah reboot"
-dropbear_sections=$(grep -c '^\[dropbear\]' "$sshvpn" || true)
+dropbear_sections=$(awk '/stunnel\.conf <<-END/,/^END$/' "$sshvpn" | grep -c '^\[dropbear\]' || true)
 [ "$dropbear_sections" -le 1 ] && ok "section stunnel unik" || fail "section [dropbear] duplikat di stunnel.conf"
 
 

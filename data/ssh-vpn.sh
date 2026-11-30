@@ -7,7 +7,7 @@
 # ===================KatsuTun Premium====================
 # initializing var
 export DEBIAN_FRONTEND=noninteractive
-MYIP=$(wget -qO- ipinfo.io/ip);
+MYIP=$(curl -4fsSL --max-time 10 ipinfo.io/ip 2>/dev/null || wget -qO- --timeout=10 ipinfo.io/ip 2>/dev/null || ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
 MYIP2="s/xxxxxxxxx/$MYIP/g";
 NET=$(ip -o $ANU -4 route show to default | awk '{print $5}');
 source /etc/os-release
@@ -218,7 +218,11 @@ cd
 apt -y install squid || apt -y install squid3
 wget -q -O /etc/squid/squid.conf "$RAW/data/squid.conf" || { echo -e "[ ${red}ERROR${NC} ] Gagal unduh squid.conf" >&2; exit 1; }
 [ -s /etc/squid/squid.conf ] || { echo -e "[ ${red}ERROR${NC} ] squid.conf kosong" >&2; exit 1; }
-sed -i $MYIP2 /etc/squid/squid.conf
+if [[ "$MYIP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    sed -i -e "s|^#acl SSH dst xxxxxxxxx$|acl SSH dst $MYIP/32|" \
+           -e "s|^#http_access allow SSH$|http_access allow SSH|" \
+           -e "$MYIP2" /etc/squid/squid.conf
+fi
 systemctl restart squid >/dev/null 2>&1 || service squid restart >/dev/null 2>&1
 
 cd
@@ -271,35 +275,37 @@ wget -q "$RAW/data/vpn.sh" || { echo -e "[ ${red}ERROR${NC} ] Gagal unduh vpn.sh
 chmod +x vpn.sh && ./vpn.sh
 #fi
 
-# install fail2ban
+# install fail2ban (lindungi OpenSSH maupun Dropbear dari brute-force)
 apt -y install fail2ban
+mkdir -p /etc/fail2ban
+cat > /etc/fail2ban/jail.local <<-'JAIL'
+# KatsuTun Premium - jail.local
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1
+bantime = 3600
+findtime = 600
+maxretry = 5
 
-# Instal DDOS Flate
-if [ -d '/usr/local/ddos' ]; then
-	echo; echo; echo "Please un-install the previous version first"
-	exit 0
-else
-	mkdir /usr/local/ddos
-fi
-clear
-echo; echo 'Installing DOS-Deflate 0.6'; echo
-echo; echo -n 'Downloading source files...'
-wget -q -O /usr/local/ddos/ddos.conf http://www.inetbase.com/scripts/ddos/ddos.conf
-echo -n '.'
-wget -q -O /usr/local/ddos/LICENSE http://www.inetbase.com/scripts/ddos/LICENSE
-echo -n '.'
-wget -q -O /usr/local/ddos/ignore.ip.list http://www.inetbase.com/scripts/ddos/ignore.ip.list
-echo -n '.'
-wget -q -O /usr/local/ddos/ddos.sh http://www.inetbase.com/scripts/ddos/ddos.sh
-chmod 0755 /usr/local/ddos/ddos.sh
-cp -s /usr/local/ddos/ddos.sh /usr/local/sbin/ddos
-echo '...done'
-echo; echo -n 'Creating cron to run script every minute.....(Default setting)'
-/usr/local/ddos/ddos.sh --cron > /dev/null 2>&1
-echo '.....done'
-echo; echo 'Installation has completed.'
-echo 'Config file is at /usr/local/ddos/ddos.conf'
-echo 'Please send in your comments and/or suggestions to zaf@vsnl.com'
+[sshd]
+enabled = true
+maxretry = 5
+
+[dropbear]
+enabled = true
+port = 143,50000,109,110,69
+maxretry = 5
+JAIL
+systemctl enable fail2ban >/dev/null 2>&1 || true
+
+# Batasi login simultan PAM dasar untuk mencegah penyalahgunaan multi-login ekstrem
+mkdir -p /etc/security/limits.d
+cat > /etc/security/limits.d/99-katsutun-ssh.conf <<-'LIMITS'
+# KatsuTun Premium - batasi sesi login PAM per akun non-root
+* hard maxlogins 2
+root hard maxlogins 10
+LIMITS
+rm -f /etc/cron.d/ddos /usr/local/sbin/ddos
+rm -rf /usr/local/ddos
 sleep 1
 
 # banner /etc/issue.net
@@ -383,15 +389,7 @@ sleep 1
 echo -e "[ ${green}ok${NC} ] Restarting vnstat "
 /etc/init.d/squid restart >/dev/null 2>&1
 
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7100 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7200 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7300 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7400 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7500 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7600 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7700 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7800 --max-clients 500
-screen -dmS badvpn badvpn-udpgw --listen-addr 127.0.0.1:7900 --max-clients 500
+# badvpn-udpgw 7100-7900 sudah dijalankan oleh unit systemd badvpn-udpgw@.service di atas.
 history -c
 echo "unset HISTFILE" >> /etc/profile
 

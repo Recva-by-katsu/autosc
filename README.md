@@ -351,9 +351,9 @@ OpenVPN `activating`, OVPN mati karena `comp-lzo` + plugin PAM, dan OpenVPN 2.4)
 | OpenVPN | `client-udp-2200.ovpn` (UDP native, paling stabil untuk game) |
 | SlowDNS | **jangan** untuk game: latency DNS tunneling terlalu tinggi — khusus SSH |
 
-Catatan: template `data/squid.conf` yang ikut terpasang adalah contoh bawaan
-Ubuntu/Debian (`http_access allow localhost` + `http_access deny all`), sehingga
-proxy `3128` hanya bisa dipakai dari dalam VPS. Kalau proxy memang mau dibuka
-untuk client, tambahkan sendiri `http_access allow all` **beserta pembatasan
-IP** — proxy terbuka bisa dipakai pihak lain untuk spam/DDoS dan membuat IP VPS
-masuk blacklist.
+Catatan: `data/squid.conf` mengikuti standar keamanan autoscript SSH/VPN dengan
+membatasi akses proxy `3128` **hanya ke alamat IP VPS sendiri** (`acl to_vps` /
+`acl SSH`) pada port tunnel resmi (SSH, Dropbear, Stunnel, WS, OpenVPN) dan
+menolak seluruh tujuan internet luar (`http_access deny all`). Dengan begitu,
+client HTTP Injector/OHP tetap berfungsi tanpa membuka celah *open proxy* yang
+dapat menyedot bandwidth oleh bot eksternal.

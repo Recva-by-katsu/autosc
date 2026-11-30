@@ -1,1 +1,16 @@
-echo > /var/log/xray/access.log
+#!/bin/bash
+# Pangkas log hanya bila melebihi batas ukuran (10 MiB) dengan menyisakan 1000
+# baris terbaru, sehingga disk VPS kecil tidak penuh namun jejak audit trafik
+# dan menu Check User Login tetap berfungsi.
+MAX_BYTES=10485760
+KEEP_LINES=1000
+
+for logfile in /var/log/xray/access.log /var/log/xray/error.log /var/log/nginx/access.log /var/log/nginx/vps-access.log; do
+    [ -f "$logfile" ] || continue
+    size=$(stat -c '%s' "$logfile" 2>/dev/null || echo 0)
+    if [ "${size:-0}" -gt "$MAX_BYTES" ]; then
+        tmp=$(mktemp) || continue
+        tail -n "$KEEP_LINES" "$logfile" > "$tmp" 2>/dev/null && cat "$tmp" > "$logfile"
+        rm -f "$tmp"
+    fi
+done
