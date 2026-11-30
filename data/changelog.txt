@@ -67,3 +67,25 @@ Update Your Script
   pernah dilaporkan gagal.
 - Instalasi baru (data/vpn.sh) juga memastikan newline akhir sebelum menambah
   tun-mtu/mssfix, jadi bug ini tidak terulang di VPS yang baru dipasang.
+
+1.4.4
+- KEAMANAN KRITIS (Squid Open Proxy ditutup): data/squid.conf dan
+  katsu-gamecheck --fix kini mengikuti standar autoscript SSH/VPN dengan
+  membatasi tujuan hanya ke IP VPS sendiri (acl to_vps / acl SSH) pada port
+  tunnel resmi serta menolak seluruh akses ke internet luar (http_access deny
+  all). katsu-gamecheck juga mendeteksi http_access allow all sebagai FAIL.
+- KEAMANAN KRITIS (Python WebSocket Proxy SSRF/Relay ditutup): ws-stunnel,
+  dropbear-ws.py, dan ws-ovpn.py tidak lagi memakai startswith('127.0.0.1')
+  yang bisa ditembus subdomain eksternal maupun dipakai melompat ke Squid/UDPGW
+  tanpa login; tujuan kini divalidasi ketat dengan whitelist host dan port lokal
+  layanan SSH/OpenVPN saja.
+- ANTI-TORRENT AKTIF: seluruh 8 inbound Xray (10001-10008) kini mengaktifkan
+  sniffing (http, tls) agar aturan blokir protocol bittorrent bekerja, dan
+  fitur Anti-Torrent di menu-set kini memfilter chain OUTPUT maupun FORWARD.
+- AKUN & PRIVASI: autoindex nginx dimatikan (port 81), file JSON Shadowsocks
+  diberi token acak, xp kini menghapus akun Shadowsocks (##) yang kedaluwarsa,
+  sesi SSH aktif diputus paksa (pkill -KILL -u) saat dihapus/expired, trial SSH
+  memakai password acak kuat, Fail2Ban melindungi Dropbear, clear-log hanya
+  memangkas log >10 MiB (menyisakan 1000 baris), unduhan HTTP inetbase dihapus,
+  dan CHAT_ID Telegram hardcoded dibersihkan.
+

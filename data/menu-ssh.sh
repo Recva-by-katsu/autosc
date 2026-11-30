@@ -320,12 +320,18 @@ ui_title "SSH DELETE USERS"
 ui_card_start
 read -p "   Username : " Pengguna
 
-if [ -z $Pengguna ]; then
+if [ -z "$Pengguna" ]; then
 echo -e "   [Error] Username cannot be empty "
+elif [ "$Pengguna" = "root" ] || [ "$Pengguna" = "nobody" ]; then
+echo -e "   [Error] Protected system account "
 else
-if getent passwd $Pengguna > /dev/null 2>&1; then
-userdel $Pengguna > /dev/null 2>&1
-sed -i "s/$Pengguna//g" /etc/xray/ssh.txt
+if getent passwd "$Pengguna" > /dev/null 2>&1; then
+pkill -KILL -u "$Pengguna" > /dev/null 2>&1 || true
+userdel -f "$Pengguna" > /dev/null 2>&1
+if [ -f /etc/xray/ssh.txt ]; then
+grep -vxF -- "$Pengguna" /etc/xray/ssh.txt > /etc/xray/ssh.txt.tmp || true
+mv /etc/xray/ssh.txt.tmp /etc/xray/ssh.txt
+fi
 echo -e "   ${WH}[${COLOR1}INFO${WH}]${NC} ${WH}User ${COLOR1}$Pengguna ${WH}was removed.${NC}"
 else
 echo -e "   ${WH}[${COLOR1}INFO${WH}]${NC} ${WH}Failure${COLOR1}: ${WH}User ${COLOR1}$Pengguna ${WH}Not Exist.${NC}"
@@ -441,9 +447,9 @@ ssl="$(cat ~/log-install.txt | grep -w "Stunnel4" | cut -d: -f2)"
 OhpSSH=`cat /root/log-install.txt | grep -w "OHP SSH" | cut -d: -f2 | awk '{print $1}'`
 
 
-Login=zenhost-`</dev/urandom tr -dc X-Z0-9 | head -c4`
+Login="zenhost-$(</dev/urandom tr -dc 'a-z0-9' | head -c 6)"
 hari="1"
-Pass=1
+Pass="$(</dev/urandom tr -dc 'A-Za-z0-9' | head -c 8)"
 echo Ping Host &> /dev/null
 echo Create Akun: $Login &> /dev/null
 sleep 0.5
@@ -451,7 +457,8 @@ echo Setting Password: $Pass &> /dev/null
 sleep 0.5
 clear
 useradd -e "$(date -d "$hari days" +"%Y-%m-%d")" -s /bin/false -M "$Login"
-exp="$(chage -l $Login | grep "Account expires" | awk -F": " '{print $2}')"
+printf '%s\n' "$Login" | tee -a /etc/xray/ssh.txt >/dev/null
+exp="$(chage -l "$Login" | grep "Account expires" | awk -F": " '{print $2}')"
 printf '%s:%s\n' "$Login" "$Pass" | chpasswd -c SHA512
 PID=`ps -ef |grep -v grep | grep sshws |awk '{print $2}'`
 

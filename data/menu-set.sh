@@ -192,43 +192,52 @@ menu-set
 [[ -f /etc/ontorrent ]] && sts_plain="ON" || sts_plain="OFF"
 
 enabletorrent() {
-[[ ! -f /etc/ontorrent ]] && {
-sudo iptables -A FORWARD -m string --string "get_peers" --algo bm -j DROP
-sudo iptables -A FORWARD -m string --string "announce_peer" --algo bm -j DROP
-sudo iptables -A FORWARD -m string --string "find_node" --algo bm -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "BitTorrent" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "BitTorrent protocol" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "peer_id=" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string ".torrent" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "announce.php?passkey=" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "torrent" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "announce" -j DROP
-sudo iptables -A FORWARD -m string --algo bm --string "info_hash" -j DROP
-sudo iptables-save > /etc/iptables.up.rules
-sudo iptables-restore -t < /etc/iptables.up.rules
-sudo netfilter-persistent save >/dev/null 2>&1
-sudo netfilter-persistent reload >/dev/null 2>&1
-touch /etc/ontorrent
-menu-set
-} || {
-sudo iptables -D FORWARD -m string --string "get_peers" --algo bm -j DROP
-sudo iptables -D FORWARD -m string --string "announce_peer" --algo bm -j DROP
-sudo iptables -D FORWARD -m string --string "find_node" --algo bm -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "BitTorrent" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "BitTorrent protocol" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "peer_id=" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string ".torrent" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "announce.php?passkey=" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "torrent" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "announce" -j DROP
-sudo iptables -D FORWARD -m string --algo bm --string "info_hash" -j DROP
-sudo iptables-save > /etc/iptables.up.rules
-sudo iptables-restore -t < /etc/iptables.up.rules
-sudo netfilter-persistent save >/dev/null 2>&1
-sudo netfilter-persistent reload >/dev/null 2>&1
-rm -f /etc/ontorrent
-menu-set
-}
+local sigs=(
+    "get_peers"
+    "announce_peer"
+    "find_node"
+    "BitTorrent"
+    "BitTorrent protocol"
+    "peer_id="
+    ".torrent"
+    "announce.php?passkey="
+    "info_hash"
+)
+local chain sig
+if [[ ! -f /etc/ontorrent ]]; then
+    for chain in FORWARD OUTPUT; do
+        for sig in "${sigs[@]}"; do
+            sudo iptables -C "$chain" -m string --algo bm --string "$sig" -j DROP 2>/dev/null \
+                || sudo iptables -A "$chain" -m string --algo bm --string "$sig" -j DROP
+        done
+    done
+    sudo iptables-save > /etc/iptables.up.rules
+    sudo iptables-restore -t < /etc/iptables.up.rules
+    sudo netfilter-persistent save >/dev/null 2>&1
+    sudo netfilter-persistent reload >/dev/null 2>&1
+    touch /etc/ontorrent
+    menu-set
+else
+    for chain in FORWARD OUTPUT; do
+        for sig in "${sigs[@]}"; do
+            while sudo iptables -C "$chain" -m string --algo bm --string "$sig" -j DROP 2>/dev/null; do
+                sudo iptables -D "$chain" -m string --algo bm --string "$sig" -j DROP
+            done
+        done
+        # Bersihkan juga aturan lama yang memakai pola umum "torrent"/"announce"
+        for sig in "torrent" "announce"; do
+            while sudo iptables -C "$chain" -m string --algo bm --string "$sig" -j DROP 2>/dev/null; do
+                sudo iptables -D "$chain" -m string --algo bm --string "$sig" -j DROP
+            done
+        done
+    done
+    sudo iptables-save > /etc/iptables.up.rules
+    sudo iptables-restore -t < /etc/iptables.up.rules
+    sudo netfilter-persistent save >/dev/null 2>&1
+    sudo netfilter-persistent reload >/dev/null 2>&1
+    rm -f /etc/ontorrent
+    menu-set
+fi
 }
 
 ui_screen "SERVER SETTINGS" "status, tweaks and tools"

@@ -1,78 +1,81 @@
 #!/bin/bash
 #############KatsuTun Premium############
-##----- Auto Remove Vmess
-data=( `cat /etc/xray/config.json | grep '^###' | cut -d ' ' -f 2 | sort | uniq`);
-now=`date +"%Y-%m-%d"`
-for user in "${data[@]}"
-do
-exp=$(grep -w "^### $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-d1=$(date -d "$exp" +%s)
+now=$(date +"%Y-%m-%d")
 d2=$(date -d "$now" +%s)
-exp2=$(( (d1 - d2) / 86400 ))
-if [[ "$exp2" -le "0" ]]; then
-sed -i "/^### $user $exp/,/^},{/d" /etc/xray/config.json
-sed -i "/^### $user $exp/,/^},{/d" /etc/xray/config.json
-rm -f /etc/xray/$user-tls.json /etc/xray/$user-none.json
-fi
-done
+xray_changed=0
 
-#----- Auto Remove Vless
-data=( `cat /etc/xray/config.json | grep '^#&' | cut -d ' ' -f 2 | sort | uniq`);
-now=`date +"%Y-%m-%d"`
-for user in "${data[@]}"
-do
-exp=$(grep -w "^#& $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-d1=$(date -d "$exp" +%s)
-d2=$(date -d "$now" +%s)
-exp2=$(( (d1 - d2) / 86400 ))
-if [[ "$exp2" -le "0" ]]; then
-sed -i "/^#& $user $exp/,/^},{/d" /etc/xray/config.json
-sed -i "/^#& $user $exp/,/^},{/d" /etc/xray/config.json
-fi
-done
+if [ -f /etc/xray/config.json ]; then
+    ##----- Auto Remove Vmess
+    mapfile -t data < <(grep '^### ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
+    for user in "${data[@]}"; do
+        [ -n "$user" ] || continue
+        exp=$(grep -w "^### $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
+        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
+        exp2=$(( (d1 - d2) / 86400 ))
+        if [[ "$exp2" -le 0 ]]; then
+            sed -i "/^### $user $exp/,/^},{/d" /etc/xray/config.json
+            rm -f "/etc/xray/$user-tls.json" "/etc/xray/$user-none.json"
+            xray_changed=1
+        fi
+    done
 
-#----- Auto Remove Trojan
-data=( `cat /etc/xray/config.json | grep '^#!' | cut -d ' ' -f 2 | sort | uniq`);
-now=`date +"%Y-%m-%d"`
-for user in "${data[@]}"
-do
-exp=$(grep -w "^#! $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-d1=$(date -d "$exp" +%s)
-d2=$(date -d "$now" +%s)
-exp2=$(( (d1 - d2) / 86400 ))
-if [[ "$exp2" -le "0" ]]; then
-sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
-sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
+    #----- Auto Remove Vless
+    mapfile -t data < <(grep '^#& ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
+    for user in "${data[@]}"; do
+        [ -n "$user" ] || continue
+        exp=$(grep -w "^#& $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
+        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
+        exp2=$(( (d1 - d2) / 86400 ))
+        if [[ "$exp2" -le 0 ]]; then
+            sed -i "/^#& $user $exp/,/^},{/d" /etc/xray/config.json
+            xray_changed=1
+        fi
+    done
+
+    #----- Auto Remove Trojan
+    mapfile -t data < <(grep '^#! ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
+    for user in "${data[@]}"; do
+        [ -n "$user" ] || continue
+        exp=$(grep -w "^#! $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
+        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
+        exp2=$(( (d1 - d2) / 86400 ))
+        if [[ "$exp2" -le 0 ]]; then
+            sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
+            xray_changed=1
+        fi
+    done
+
+    #----- Auto Remove Shadowsocks
+    mapfile -t data < <(grep '^## ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
+    for user in "${data[@]}"; do
+        [ -n "$user" ] || continue
+        exp=$(grep -w "^## $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
+        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
+        exp2=$(( (d1 - d2) / 86400 ))
+        if [[ "$exp2" -le 0 ]]; then
+            sed -i "/^## $user $exp/,/^},{/d" /etc/xray/config.json
+            rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt
+            xray_changed=1
+        fi
+    done
 fi
-done
-systemctl restart xray
+
+if [[ "$xray_changed" -eq 1 ]]; then
+    systemctl restart xray >/dev/null 2>&1 || true
+fi
 
 ##------ Auto Remove SSH
-hariini=`date +%d-%m-%Y`
-cat /etc/shadow | cut -d: -f1,8 | sed /:$/d > /tmp/expirelist.txt
-totalaccounts=`cat /tmp/expirelist.txt | wc -l`
-for((i=1; i<=$totalaccounts; i++ ))
-do
-tuserval=`head -n $i /tmp/expirelist.txt | tail -n 1`
-username=`echo $tuserval | cut -f1 -d:`
-userexp=`echo $tuserval | cut -f2 -d:`
-userexpireinseconds=$(( $userexp * 86400 ))
-tglexp=`date -d @$userexpireinseconds`             
-tgl=`echo $tglexp |awk -F" " '{print $3}'`
-while [ ${#tgl} -lt 2 ]
-do
-tgl="0"$tgl
-done
-while [ ${#username} -lt 15 ]
-do
-username=$username" " 
-done
-bulantahun=`echo $tglexp |awk -F" " '{print $2,$6}'`
-todaystime=`date +%s`
-if [ $userexpireinseconds -ge $todaystime ] ;
-then
-:
-else
-userdel --force $username
-fi
-done
+todaystime=$(date +%s)
+while IFS=: read -r username _ _ _ _ _ _ userexp _; do
+    [[ -n "$username" && "$userexp" =~ ^[0-9]+$ ]] || continue
+    [[ "$username" != "root" && "$username" != "nobody" ]] || continue
+    userexpireinseconds=$(( userexp * 86400 ))
+    if [ "$userexpireinseconds" -lt "$todaystime" ]; then
+        pkill -KILL -u "$username" >/dev/null 2>&1 || true
+        userdel --force "$username" >/dev/null 2>&1 || true
+        if [ -f /etc/xray/ssh.txt ]; then
+            grep -vxF -- "$username" /etc/xray/ssh.txt > /etc/xray/ssh.txt.tmp || true
+            mv /etc/xray/ssh.txt.tmp /etc/xray/ssh.txt
+        fi
+    fi
+done < /etc/shadow

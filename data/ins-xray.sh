@@ -355,10 +355,14 @@ if ! grep -q 'ssl_renew.sh' /var/spool/cron/crontabs/root; then (crontab -l; ech
 
 mkdir -p /home/vps/public_html
 
-# set uuid
-# Idempotent: saat script dijalankan ulang, pakai kembali UUID dan config yang
-# sudah ada supaya akun pelanggan tidak berubah / config hasil edit tidak hilang.
+# set uuid (independen per protokol agar satu kredensial internal tidak berlaku lintas inbound)
+# Idempotent: saat script dijalankan ulang, pakai kembali config yang sudah ada
+# supaya akun pelanggan tidak berubah / config hasil edit tidak hilang.
 uuid=$(cat /proc/sys/kernel/random/uuid)
+uuid_vless=$(cat /proc/sys/kernel/random/uuid)
+uuid_vmess=$(cat /proc/sys/kernel/random/uuid)
+uuid_trojan=$(cat /proc/sys/kernel/random/uuid)
+uuid_ss=$(cat /proc/sys/kernel/random/uuid)
 if [ -s /etc/xray/config.json ] && grep -q '"inbounds"' /etc/xray/config.json; then
     existing_uuid="$(grep -oE '"id"[[:space:]]*:[[:space:]]*"[0-9a-fA-F-]{36}"' /etc/xray/config.json | head -n 1 | grep -oE '[0-9a-fA-F-]{36}')"
     if [ -n "$existing_uuid" ]; then
@@ -395,10 +399,17 @@ cat > /etc/xray/config.json << END
           "decryption":"none",
             "clients": [
                {
-                 "id": "${uuid}"
+                 "id": "${uuid_vless}"
 #vless
              }
           ]
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
        "streamSettings":{
          "network": "ws",
@@ -414,13 +425,20 @@ cat > /etc/xray/config.json << END
       "settings": {
             "clients": [
                {
-                 "id": "${uuid}",
+                 "id": "${uuid_vmess}",
                  "alterId": 0
 #vmess
                  # catatan: core Xray baru mengabaikan "alterId" (AEAD only);
                  # field dibiarkan supaya config lama tetap kompatibel.
              }
           ]
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
        "streamSettings":{
          "network": "ws",
@@ -437,11 +455,18 @@ cat > /etc/xray/config.json << END
           "decryption":"none",
            "clients": [
               {
-                 "password": "${uuid}"
+                 "password": "${uuid_trojan}"
 #trojanws
               }
           ],
          "udp": true
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
        "streamSettings":{
            "network": "ws",
@@ -458,11 +483,18 @@ cat > /etc/xray/config.json << END
            "clients": [
            {
            "method": "aes-128-gcm",
-          "password": "${uuid}"
+          "password": "${uuid_ss}"
 #ssws
            }
           ],
           "network": "tcp,udp"
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
        "streamSettings":{
           "network": "ws",
@@ -479,10 +511,17 @@ cat > /etc/xray/config.json << END
          "decryption":"none",
            "clients": [
              {
-               "id": "${uuid}"
+               "id": "${uuid_vless}"
 #vlessgrpc
              }
           ]
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
           "streamSettings":{
              "network": "grpc",
@@ -498,12 +537,19 @@ cat > /etc/xray/config.json << END
       "settings": {
             "clients": [
                {
-                 "id": "${uuid}",
+                 "id": "${uuid_vmess}",
                  "alterId": 0
 #vmessgrpc
                  # catatan: "alterId" diabaikan oleh core baru (AEAD only).
              }
           ]
+       },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
        },
        "streamSettings":{
          "network": "grpc",
@@ -520,11 +566,18 @@ cat > /etc/xray/config.json << END
           "decryption":"none",
              "clients": [
                {
-                 "password": "${uuid}"
+                 "password": "${uuid_trojan}"
 #trojangrpc
                }
            ]
         },
+       "sniffing": {
+         "enabled": true,
+         "destOverride": [
+           "http",
+           "tls"
+         ]
+       },
          "streamSettings":{
          "network": "grpc",
            "grpcSettings": {
@@ -540,12 +593,19 @@ cat > /etc/xray/config.json << END
         "clients": [
           {
              "method": "aes-128-gcm",
-             "password": "${uuid}"
+             "password": "${uuid_ss}"
 #ssgrpc
            }
          ],
            "network": "tcp,udp"
       },
+    "sniffing": {
+      "enabled": true,
+      "destOverride": [
+        "http",
+        "tls"
+      ]
+    },
     "streamSettings":{
      "network": "grpc",
         "grpcSettings": {
@@ -682,14 +742,14 @@ WantedBy=multi-user.target
 EOF
 cat > /etc/systemd/system/runn.service <<EOF
 [Unit]
-Description=Xray
+Description=Xray runtime directory setup
 After=network.target
 
 [Service]
-Type=simple
+Type=oneshot
+RemainAfterExit=yes
 ExecStartPre=-/usr/bin/mkdir -p /var/run/xray
 ExecStart=/usr/bin/chown www-data:www-data /var/run/xray
-Restart=on-abort
 
 [Install]
 WantedBy=multi-user.target
