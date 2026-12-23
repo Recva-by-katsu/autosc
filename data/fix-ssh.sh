@@ -180,19 +180,6 @@ END
     fi
 }
 
-# Port 443 yang sedang dipakai sesaat membuat nginx gagal start dan tetap mati.
-# systemd mencoba lagi sendiri, juga setelah VPS reboot.
-fix_nginx() {
-    local dropin=/etc/systemd/system/nginx.service.d/katsu-restart.conf
-    [ -s "$NGINX_CONF" ] || return
-    if [ ! -e "$dropin" ]; then
-        mkdir -p "${dropin%/*}"
-        printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=on-failure\nRestartSec=3\n' > "$dropin"
-        systemctl daemon-reload
-    fi
-    systemctl is-active nginx >/dev/null 2>&1 || restart_service nginx
-}
-
 add_nginx_port() {
     [ -s "$NGINX_CONF" ] && ! grep -q 'listen 8443' "$NGINX_CONF" && ! listening 8443 || return
     cp -p "$NGINX_CONF" "$NGINX_CONF.katsu-bak"
@@ -221,8 +208,8 @@ add_ohp_ssh
 fix_stunnel
 add_ssh_port
 add_ssh_password
-fix_nginx
 add_nginx_port
+[ ! -s "$NGINX_CONF" ] || systemctl is-active nginx >/dev/null 2>&1 || restart_service nginx
 fix_fail2ban
 
 wait_port 443
