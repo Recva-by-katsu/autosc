@@ -354,7 +354,8 @@ class LiveVps(unittest.TestCase):
         sh("systemctl", "daemon-reload")
         sh("systemctl", "stop", "ssh.service", "ssh.socket")
         sh("systemctl", "restart", "ssh.socket") if "24.04" in Path("/etc/os-release").read_text() else None
-        sh("systemctl", "restart", "ssh", "dropbear", "stunnel4", "nginx")
+        sh("systemctl", "restart", "ssh", "dropbear", "stunnel4")
+        sh("systemctl", "stop", "nginx")
         self.assertFalse(any(map(port_open, (444, 8443, 8880, 2083, 9080))))
         for _ in range(2):
             result = sh("katsu-fix-ssh")

@@ -152,12 +152,25 @@ add_ssh_port() {
     warn "Port SSH 444 gagal dibuka, pengaturan lama dikembalikan"
 }
 
+# Port 443 yang sedang dipakai sesaat membuat nginx gagal start dan tetap mati.
+# systemd mencoba lagi sendiri, juga setelah VPS reboot.
+fix_nginx() {
+    local dropin=/etc/systemd/system/nginx.service.d/katsu-restart.conf
+    [ -s "$NGINX_CONF" ] || return
+    if [ ! -e "$dropin" ]; then
+        mkdir -p "${dropin%/*}"
+        printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=on-failure\nRestartSec=3\n' > "$dropin"
+        systemctl daemon-reload
+    fi
+    systemctl is-active nginx >/dev/null 2>&1 || restart_service nginx
+}
+
 add_nginx_port() {
     [ -s "$NGINX_CONF" ] && ! grep -q 'listen 8443' "$NGINX_CONF" && ! listening 8443 || return
     cp -p "$NGINX_CONF" "$NGINX_CONF.katsu-bak"
     sed -i 's/^\([[:space:]]*\)listen \[::\]:443 .*/&\n\1listen 8443 ssl http2;\n\1listen [::]:8443 ssl http2;/' "$NGINX_CONF"
     if nginx -t >/dev/null 2>&1; then
-        systemctl reload nginx
+        systemctl reload-or-restart nginx
     else
         cp -p "$NGINX_CONF.katsu-bak" "$NGINX_CONF"
         warn "Port 8443 ditolak nginx, pengaturan lama dikembalikan"
@@ -179,9 +192,11 @@ add_ws_any
 add_ohp_ssh
 fix_stunnel
 add_ssh_port
+fix_nginx
 add_nginx_port
 fix_fail2ban
 
+wait_port 443
 for port in 22 444 143 90 80 443 8443 8880 2083 9080; do
     if listening "$port"; then on="$on $port"; else off="$off $port"; fi
 done
