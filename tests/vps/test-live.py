@@ -144,6 +144,14 @@ def xray_connect(proto, secret, transport):
         proc.wait()
 
 
+def annotate(level, items):
+    """Show failures on the pull request page; GitHub keeps 10 per step."""
+    for title, text in items[:10]:
+        text = text[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        title = title.replace("%", "%25").replace(":", "%3A").replace(",", "%2C").replace("\n", " ")
+        print(f"::{level} title={title}::{text}", flush=True)
+
+
 def markers():
     return sorted({l for l in CONFIG.read_text().splitlines() if l.startswith("#") and len(l.split()) == 3})
 
@@ -265,4 +273,6 @@ if __name__ == "__main__":
         sys.exit("Hanya untuk runner CI: tes ini mengubah akun dan layanan mesin.")
     if not shutil.which("sshpass"):
         subprocess.run(["apt-get", "install", "-y", "sshpass"], check=True, stdout=subprocess.DEVNULL)
-    unittest.main(verbosity=2)
+    outcome = unittest.main(verbosity=2, exit=False).result
+    annotate("error", [(str(test), trace) for test, trace in outcome.failures + outcome.errors])
+    sys.exit(not outcome.wasSuccessful())

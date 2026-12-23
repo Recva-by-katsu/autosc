@@ -22,4 +22,8 @@ start=$SECONDS
 echo "vps.autosc.invalid" | bash /root/setup.sh > /root/ci-install.log 2>&1 || {
     echo "setup.sh gagal"; tail -n 100 /root/ci-install.log; exit 1; }
 echo "Installer selesai dalam $(( (SECONDS - start) / 60 )) menit"
-grep -aE 'ERROR|E: |command not found|No such file|Failed to' /root/ci-install.log | sort | uniq -c | sort -rn | head -n 60 || true
+# Kesalahan yang tidak menghentikan installer: tampilkan di log dan halaman PR.
+grep -aE 'ERROR|E: |command not found|No such file|Failed to|[Uu]nable to|cannot ' /root/ci-install.log |
+    sort | uniq -c | sort -rn | head -n 60 > /tmp/install-errors || true
+cat /tmp/install-errors
+[ ! -s /tmp/install-errors ] || echo "::warning title=Kesalahan saat instalasi::$(sed 's/%/%25/g; s/\r//g; s/$/%0A/' /tmp/install-errors | tr -d '\n')"
