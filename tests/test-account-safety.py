@@ -149,7 +149,7 @@ class XrayAccounts(Sandbox):
         result = self.bash(script)
         self.assertEqual(sorted(set(self.markers())), sorted([f"### aktif {day(10)}", "## rusak bukan-tanggal"]))
         self.assertIn("rusak", result.stderr)
-        self.assertEqual(self.calls.read_text(), "systemctl restart xray\n")
+        self.assertEqual(self.calls.read_text(), "systemctl reset-failed xray\nsystemctl restart xray\n")
         parse(self.config.read_text())
 
 

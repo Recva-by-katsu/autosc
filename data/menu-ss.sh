@@ -68,7 +68,7 @@ echo -n "${shadowsocks_base64}" | base64 > /tmp/log1
 shadowsocks_base64e=$(cat /tmp/log1)
 shadowsockslink="ss://${shadowsocks_base64e}@$domain:$tls?plugin=xray-plugin;mux=0;path=/ss-ws;host=$domain;tls#${user}"
 shadowsockslink1="ss://${shadowsocks_base64e}@$domain:$tls?plugin=xray-plugin;mux=0;serviceName=ss-grpc;host=$domain;tls#${user}"
-systemctl restart xray
+xray_restart
 rm -rf /tmp/log
 rm -rf /tmp/log1
 ss_token=$(</dev/urandom tr -dc 'a-z0-9' | head -c 12)
@@ -288,7 +288,7 @@ cat > "/home/vps/public_html/ss-ws/ss-${user}-${ss_token}.txt" <<-END
   "stats": {}
 }
 END
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 service cron restart > /dev/null 2>&1
 clear
 ui_title "CREATE SSWS USER"
@@ -354,7 +354,7 @@ echo ""
 ui_pause
 exec menu-ss
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "RENEW SSWS USER"
 ui_card_start
@@ -402,7 +402,7 @@ echo ""
 ui_pause
 exec menu-ss
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt
 clear
 ui_title "DELETE SSWS USER"

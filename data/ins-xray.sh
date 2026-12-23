@@ -40,7 +40,7 @@ apt clean all && apt update
 apt install curl socat xz-utils wget apt-transport-https gnupg gnupg2 gnupg1 dnsutils lsb-release -y 
 apt install socat cron bash-completion ntpdate -y
 apt install zip unzip -y
-apt install curl pwgen openssl netcat cron -y
+apt install curl pwgen openssl netcat-openbsd cron -y
 echo -e "[ ${green}INFO$NC ] Enable chrony"
 apt -y install chrony
 # Pakai unit asli (chrony), bukan alias chronyd.service yang tidak ada.
@@ -724,6 +724,8 @@ cat <<EOF> /etc/systemd/system/xray.service
 Description=Xray Service
 Documentation=https://github.com/xtls
 After=network.target nss-lookup.target
+# Tiap akun baru merestart xray; batas bawaan 5 kali/10 detik membuatnya mati.
+StartLimitIntervalSec=0
 
 [Service]
 User=www-data
@@ -732,6 +734,7 @@ AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ExecStart=/usr/local/bin/xray run -config /etc/xray/config.json
 Restart=on-failure
+RestartSec=2
 RestartPreventExitStatus=23
 LimitNPROC=10000
 LimitNOFILE=1000000

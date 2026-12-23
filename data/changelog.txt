@@ -106,3 +106,12 @@ Update Your Script
 - PROXY WS: tidak mati saat soket habis, koneksi diam diputus setelah 30 detik,
   dan proses keluar bila gagal bind supaya systemd menghidupkannya lagi.
 
+1.4.6
+- SSH-WS di Debian 12 dan Ubuntu 24.04: Dropbear dan Stunnel tidak lagi mati
+  setelah instalasi. VPS yang sudah terpasang: jalankan menu restart, atau
+  perintah katsu-fix-ssh.
+- XRAY: membuat banyak akun dalam waktu singkat tidak lagi membuat Xray mati
+  saat akun berikutnya diubah atau saat xp menghapus akun kedaluwarsa.
+- INSTALLER: paket curl, pwgen, openssl, dan cron tidak lagi gagal terpasang di
+  Ubuntu 24.04 karena paket netcat yang sudah tidak ada.
+

@@ -28,7 +28,7 @@ if [ -r "$XRAY_LIB" ]; then
     done
 
     if [ "$xray_changed" -eq 1 ]; then
-        systemctl restart xray >/dev/null 2>&1 || true
+        xray_restart >/dev/null 2>&1 || true
     fi
 else
     echo "xp: $XRAY_LIB tidak ada, akun Xray dilewati. Jalankan: katsu-update apply --force" >&2
