@@ -218,6 +218,8 @@ Limit IP disimpan di `/etc/xray/ssh-limit.txt` (ikut backup) dan diperiksa oleh
 `katsu-limit watch` dari cron setiap 15 detik selama ada akun yang dibatasi:
 
 - Login dicocokkan dari `/var/log/auth.log` dengan koneksi yang masih hidup (`ss`).
+  Unit Dropbear di Debian 12 / Ubuntu 24.04 hanya mencatat ke journal (`-E`), jadi
+  `katsu-fix-ssh` menggantinya lewat `dropbear.service.d/katsu-log.conf`.
 - Di balik WebSocket, SSH hanya melihat `127.0.0.1`. Proxy mencatat IP aslinya
   di `/run/katsutun-ws/<port proxy>/<port tujuan>-<port asal>`.
 - Jalur 222, 777, 2096, SlowDNS, dan OHP tidak punya catatan IP, jadi setiap koneksi

@@ -124,5 +124,7 @@ Update Your Script
 - MENU: rincian akun SSH kini lengkap dan siap kirim (SSH WS, SSL, SlowDNS,
   semua port, dua payload), hanya menampilkan port yang benar-benar terbuka.
 - API: username SSH boleh memakai tanda "-".
+- FIX Ubuntu 24.04: login Dropbear tidak tercatat di auth.log, sehingga menu
+  user online kosong dan fail2ban tidak melihat penebak password.
 - README baru yang ramah pemula; bagian teknis pindah ke docs/TEKNIS.md.
 

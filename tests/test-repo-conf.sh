@@ -22,8 +22,8 @@ trap 'rm -rf "$tmp"' EXIT
 # --------------------------------------------------------------- static check
 echo "== no hardcoded repo slug outside the bootstrap files"
 # setup.sh and katsu-update.sh must hardcode a default: they run before
-# repo.conf exists on the VPS. README.md documents the installer URL.
-allowed="setup.sh|data/katsu-update.sh|data/repo.conf|data/RepoLocal.sh|README.md|tests/.*"
+# repo.conf exists on the VPS. README.md and docs/ document the URLs.
+allowed="setup.sh|data/katsu-update.sh|data/repo.conf|data/RepoLocal.sh|README.md|docs/.*|tests/.*"
 hits=$(git ls-files | grep -vE "^($allowed)$" |
         xargs grep -n "Recva-by-katsu\|raw\.githubusercontent\.com/[A-Za-z0-9_-]*/autosc" 2>/dev/null)
 if [ -z "$hits" ]; then ok "only bootstrap files carry the slug"; else

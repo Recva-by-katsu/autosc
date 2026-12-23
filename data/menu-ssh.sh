@@ -271,8 +271,8 @@ for PID in "${data[@]}"
 do
         cat /tmp/login-db.txt | grep "dropbear\[$PID\]" > /tmp/login-db-pid.txt;
         NUM=`cat /tmp/login-db-pid.txt | wc -l`;
-        USER=`cat /tmp/login-db-pid.txt | awk '{print $10}'`;
-        IP=`cat /tmp/login-db-pid.txt | awk '{print $12}'`;
+        USER=`cat /tmp/login-db-pid.txt | awk '{print $(NF-2)}'`;
+        IP=`cat /tmp/login-db-pid.txt | awk '{print $NF}'`;
         if [ $NUM -eq 1 ]; then
                 echo "$PID - $USER - $IP";
         fi
@@ -286,8 +286,8 @@ for PID in "${data[@]}"
 do
         cat /tmp/login-db.txt | grep "sshd\[$PID\]" > /tmp/login-db-pid.txt;
         NUM=`cat /tmp/login-db-pid.txt | wc -l`;
-        USER=`cat /tmp/login-db-pid.txt | awk '{print $9}'`;
-        IP=`cat /tmp/login-db-pid.txt | awk '{print $11}'`;
+        USER=`cat /tmp/login-db-pid.txt | awk '{print $(NF-5)}'`;
+        IP=`cat /tmp/login-db-pid.txt | awk '{print $(NF-3)}'`;
         if [ $NUM -eq 1 ]; then
                 echo "$PID - $USER - $IP";
         fi

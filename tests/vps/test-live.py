@@ -225,7 +225,8 @@ class LiveVps(unittest.TestCase):
         try:
             self.assertEqual((first.poll(), second.poll()), (None, None), log1.read_text() + log2.read_text())
             seen = sh("katsu-limit", "list")
-            self.assertIn("127.0.0.1, 127.0.0.2", seen.stdout, seen.stderr)
+            self.assertIn("127.0.0.1, 127.0.0.2", seen.stdout, seen.stderr + sh(
+                "bash", "-c", "tail -n 5 /var/log/auth.log; systemctl cat dropbear; ss -Htnpi | grep -A1 dropbear").stdout)
             # The real cron job does this; nothing here calls katsu-limit.
             self.assertTrue(wait_for(lambda: second.poll() is not None, 200), sh("katsu-limit", "list").stdout)
             self.assertIsNone(first.poll(), log1.read_text())
@@ -343,6 +344,10 @@ class LiveVps(unittest.TestCase):
                             ("/etc/nginx/conf.d/xray.conf", ("8443",))):
             lines = Path(conf).read_text().splitlines(True)
             Path(conf).write_text("".join(l for l in lines if not any(w in l for w in words)))
+        log_fix = Path("/etc/systemd/system/dropbear.service.d/katsu-log.conf")
+        had_log_fix = log_fix.exists()
+        self.assertEqual(had_log_fix, "24.04" in Path("/etc/os-release").read_text())
+        log_fix.unlink() if had_log_fix else None
         for name in ("ws-any", "ohp-ssh"):
             sh("systemctl", "disable", "--now", name)
             Path(f"/etc/systemd/system/{name}.service").unlink()
@@ -354,6 +359,7 @@ class LiveVps(unittest.TestCase):
         for _ in range(2):
             result = sh("katsu-fix-ssh")
             self.assertEqual(result.stdout + result.stderr, "Port aktif      : 22 444 143 90 80 443 8443 8880 2083 9080\n")
+        self.assertEqual(log_fix.exists(), had_log_fix)
         self.assertTrue(wait_for(lambda: all(map(port_open, (109, 69, 222, 777)))))
         for route in ({}, dict(port=2083, payload=ENHANCED), dict(port=444, payload="")):
             ok, detail = ssh_login("budi", "Rahasia-1!", **route)

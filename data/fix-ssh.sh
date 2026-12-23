@@ -39,6 +39,18 @@ END
     restart_service dropbear
 }
 
+# Unit Dropbear di Debian 12 / Ubuntu 24.04 memakai -E, sehingga login hanya
+# tercatat di journal. Limit IP, menu user online, dan fail2ban membaca
+# auth.log. Koneksi yang sedang berjalan tidak terputus (KillMode=process).
+fix_dropbear_log() {
+    local unit=/lib/systemd/system/dropbear.service dropin=/etc/systemd/system/dropbear.service.d/katsu-log.conf
+    [ ! -e "$dropin" ] && grep -q '^ExecStart=/usr/sbin/dropbear -EF ' "$unit" 2>/dev/null || return
+    mkdir -p "${dropin%/*}"
+    { echo '[Service]'; echo 'ExecStart='; sed -n 's/^\(ExecStart=.*dropbear\) -EF /\1 -F /p' "$unit"; } > "$dropin"
+    systemctl daemon-reload
+    restart_service dropbear
+}
+
 fix_stunnel() {
     local changed=0
     [ -s "$STUNNEL_CONF" ] || return
@@ -109,7 +121,7 @@ restart_sshd() {
     # Ubuntu 24.04: port dibuka ssh.socket, yang hanya bisa start bila
     # ssh.service berhenti. Sesi yang sedang login tidak terputus.
     if systemctl is-active ssh.socket >/dev/null 2>&1; then
-        systemctl stop ssh.service
+        systemctl stop ssh.service 2>/dev/null
         systemctl restart ssh.socket
     fi
     systemctl restart ssh
@@ -162,6 +174,7 @@ fix_fail2ban() {
 }
 
 fix_dropbear
+fix_dropbear_log
 add_ws_any
 add_ohp_ssh
 fix_stunnel
