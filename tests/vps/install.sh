@@ -19,8 +19,13 @@ cd /root
 sed 's/^reboot$/echo "reboot dilewati di CI"/' "$here/setup.sh" > /root/setup.sh
 # TLD .invalid tidak pernah ada, jadi installer memakai sertifikat self-signed.
 start=$SECONDS
-echo "vps.autosc.invalid" | bash /root/setup.sh > /root/ci-install.log 2>&1 || {
-    echo "setup.sh gagal"; tail -n 100 /root/ci-install.log; exit 1; }
+report() { echo "::error title=$1::$(tail -n 40 "$2" | tr -d '\r' | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')"; }
+# Biasanya selesai dalam 8 menit. Bila macet, catat perintah yang sedang ditunggu.
+(sleep 1200; ps -eo etimes,args --sort=etimes | grep -v '\]$' | head -n 40 > /tmp/stuck; report "Installer macet, proses terbaru" /tmp/stuck) &
+watchdog=$!
+echo "vps.autosc.invalid" | timeout 1260 bash /root/setup.sh > /root/ci-install.log 2>&1 || {
+    report "setup.sh gagal atau macet" /root/ci-install.log; exit 1; }
+kill $watchdog 2>/dev/null || true
 # Sebagian runner GitHub punya proxy sendiri di 127.0.0.2:443, sehingga nginx
 # tidak bisa memakai 0.0.0.0:443. Di VPS biasa ini tidak terjadi.
 if ss -Hltnp 'sport = :443' | grep -qv nginx; then
