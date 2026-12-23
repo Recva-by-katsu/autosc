@@ -35,7 +35,7 @@ import urllib.parse
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 CONFIG_JSON = "/etc/xray/config.json"
 SSH_LIST = "/etc/xray/ssh.txt"
@@ -51,6 +51,10 @@ SETTINGS_FILE = os.path.join(API_DIR, "settings.json")
 OPENAPI_FILE = "/usr/local/lib/autosc-api/openapi.json"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{1,32}$")
+# SSH names may contain "-"; Xray names may not (see data/katsu-xray.sh).
+SSH_USERNAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$")
+LIMIT_COMMAND = "/usr/bin/katsu-limit"
+LIMIT_FILE = "/etc/xray/ssh-limit.txt"
 UUID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
 STRICT_UUID_RE = re.compile(r"[0-9A-Fa-f]{8}-?(?:[0-9A-Fa-f]{4}-?){3}[0-9A-Fa-f]{12}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -153,15 +157,25 @@ def days_left(date_str):
     return (target - datetime.now()).days + 1
 
 
-def validate_username(user):
+def validate_username(user, proto=None):
     # fullmatch: "$" alone would accept a trailing newline.
-    if not isinstance(user, str) or not USERNAME_RE.fullmatch(user):
+    pattern = SSH_USERNAME_RE if proto == "ssh" else USERNAME_RE
+    if not isinstance(user, str) or not pattern.fullmatch(user):
         raise ApiError(
             400,
             "invalid username",
-            "username must be 1-32 characters of a-z, A-Z, 0-9 or underscore",
+            "username must be 1-32 characters of a-z, A-Z, 0-9 or underscore"
+            + (", and - except as the first character" if proto == "ssh" else ""),
         )
     return user
+
+
+def validate_limit_ip(value):
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,3}", str(value)) or int(value) > 100:
+        raise ApiError(400, "invalid limit_ip", "limit_ip must be 0-100, 0 means unlimited")
+    return int(value)
 
 
 def validate_days(value):
@@ -561,8 +575,22 @@ def ssh_expiry(user):
     return None
 
 
+def ssh_ip_limits():
+    """{user: limit}; accounts without a limit are not listed."""
+    pairs = [line.split() for line in read_file(LIMIT_FILE).splitlines()]
+    return {pair[0]: int(pair[1]) for pair in pairs if len(pair) == 2 and pair[1].isdigit()}
+
+
+def set_ip_limit(user, limit):
+    try:
+        return run([LIMIT_COMMAND, "set", user, str(limit)], check=False).returncode == 0
+    except OSError:
+        return False
+
+
 def list_ssh_users():
     users = []
+    limits = ssh_ip_limits()
     for name in read_file(SSH_LIST).splitlines():
         name = name.strip()
         if not name:
@@ -574,6 +602,7 @@ def list_ssh_users():
             "username": name,
             "expired": exp,
             "days_left": days_left(exp) if exp and exp != "never" else None,
+            "limit_ip": limits.get(name, 0),
         })
     return sorted(users, key=lambda item: item["username"])
 
@@ -582,7 +611,7 @@ def ssh_user_exists(user):
     return subprocess.run(["id", "-u", user], capture_output=True).returncode == 0
 
 
-def add_ssh_user(user, password, days):
+def add_ssh_user(user, password, days, limit=0):
     if ssh_user_exists(user):
         raise ApiError(409, "user already exists", "ssh user %s" % user)
     if not password:
@@ -602,6 +631,9 @@ def add_ssh_user(user, password, days):
     if user not in [e.strip() for e in existing]:
         with open(SSH_LIST, "a", encoding="utf-8") as fh:
             fh.write(user + "\n")
+    if limit and not set_ip_limit(user, limit):
+        delete_ssh_user(user)
+        raise ApiError(500, "failed to set limit_ip", "check: katsu-limit list")
     return exp
 
 
@@ -627,6 +659,7 @@ def delete_ssh_user(user):
     ]
     with open(SSH_LIST, "w", encoding="utf-8") as fh:
         fh.write("\n".join(remaining) + ("\n" if remaining else ""))
+    set_ip_limit(user, 0)
 
 
 def renew_ssh_user(user, days):
@@ -646,12 +679,13 @@ def ssh_online_users():
     return [{"username": name, "sessions": total} for name, total in sorted(counts.items())]
 
 
-def ssh_connection_info(user, password, exp):
+def ssh_connection_info(user, password, exp, limit=0):
     domain = get_domain()
     return {
         "username": user,
         "password": password,
         "expired": exp,
+        "limit_ip": limit,
         "host": domain,
         "ip": read_file("/etc/myipvps"),
         "ports": {
@@ -661,8 +695,8 @@ def ssh_connection_info(user, password, exp):
             "ssh_ssl_websocket": port_from_log("SSH SSL Websocket", "443"),
             "stunnel": port_from_log("Stunnel4", "222"),
             "squid": port_from_log("Squid", "3128"),
-            "ohp_ssh": port_from_log("OHP SSH", "8181"),
-            "ohp_dropbear": port_from_log("OHP DBear", "8282"),
+            "ohp_ssh": port_from_log("OHP SSH", "9080"),
+            "ohp_dropbear": port_from_log("OHP DBear", "9080"),
             "ohp_openvpn": port_from_log("OHP OpenVPN", "8787"),
             "udpgw": "7100-7900",
         },
@@ -766,13 +800,14 @@ def account_payload(proto, user, uuid, exp, cipher=None):
 
 
 def handle_account_create(proto, body):
-    user = validate_username(body.get("username"))
+    user = validate_username(body.get("username"), proto)
     days = validate_days(body.get("expired", body.get("days")))
 
     if proto == "ssh":
         password = validate_password(body.get("password"))
-        exp = add_ssh_user(user, password, days)
-        return ssh_connection_info(user, password, exp)
+        limit = validate_limit_ip(body.get("limit_ip"))
+        exp = add_ssh_user(user, password, days, limit)
+        return ssh_connection_info(user, password, exp, limit)
 
     uuid = validate_uuid(body.get("uuid") or body.get("password"), proto)
     if not uuid:
@@ -793,7 +828,7 @@ def handle_account_list(proto):
 
 
 def handle_account_delete(proto, user):
-    validate_username(user)
+    validate_username(user, proto)
     if proto == "ssh":
         delete_ssh_user(user)
     else:
@@ -802,7 +837,7 @@ def handle_account_delete(proto, user):
 
 
 def handle_account_renew(proto, user, body):
-    validate_username(user)
+    validate_username(user, proto)
     days = validate_days(body.get("expired", body.get("days")))
     if proto == "ssh":
         exp = renew_ssh_user(user, days)

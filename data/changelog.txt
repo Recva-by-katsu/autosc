@@ -115,3 +115,14 @@ Update Your Script
 - INSTALLER: paket curl, pwgen, openssl, dan cron tidak lagi gagal terpasang di
   Ubuntu 24.04 karena paket netcat yang sudah tidak ada.
 
+1.5.0
+- SSH: port tambahan 444 (OpenSSH), 90 (Dropbear), 8443 (WS + TLS), 9080 (OHP),
+  serta 8880 dan 2083 (TLS) yang menerima semua payload termasuk ENHANCED.
+  VPS yang sudah terpasang: jalankan katsu-fix-ssh sekali setelah update.
+- LIMIT IP per akun SSH: isi saat membuat akun, atau menu SSH -> 09. Bila
+  terlewati, IP terbaru diputus. API: field limit_ip.
+- MENU: rincian akun SSH kini lengkap dan siap kirim (SSH WS, SSL, SlowDNS,
+  semua port, dua payload), hanya menampilkan port yang benar-benar terbuka.
+- API: username SSH boleh memakai tanda "-".
+- README baru yang ramah pemula; bagian teknis pindah ke docs/TEKNIS.md.
+

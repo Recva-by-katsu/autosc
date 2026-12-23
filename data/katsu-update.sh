@@ -254,7 +254,7 @@ rollback() {
         # Install under a new inode: bash may still be executing the old file.
         if cp -p "$BACKUP_DIR/$f" "$dst.katsu-tmp" && mv -f "$dst.katsu-tmp" "$dst"; then
             log "  restored $dst"
-            svc=$(awk -v d="${dst#"$ROOT"}" '$2 == d { print $4; exit }' "$BACKUP_DIR/.manifest" 2>/dev/null)
+            svc=$(awk -v d="${dst#"$ROOT"}" '$2 == d { $1 = $2 = $3 = ""; print; exit }' "$BACKUP_DIR/.manifest" 2>/dev/null)
             [ -n "$svc" ] && services+=("$svc")
         else
             log "  [ERROR] restore failed: $dst"

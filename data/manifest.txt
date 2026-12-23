@@ -1,5 +1,5 @@
 # KatsuTun Premium update manifest
-# Format : <repo path> <install path> <mode> [service to restart when changed]
+# Format : <repo path> <install path> <mode> [services to restart when changed]
 # Lines starting with # are ignored. Files are fetched from the exact commit
 # being installed, so every entry here is always consistent with the others.
 
@@ -40,6 +40,7 @@ data/runcheck                   /usr/bin/runcheck               755
 
 # --- helpers & cron jobs
 data/fix-ssh.sh                 /usr/bin/katsu-fix-ssh          755
+data/ssh-limit.py               /usr/bin/katsu-limit            755
 data/xp.sh                      /usr/bin/xp                     755
 data/auto-set.sh                /usr/bin/auto-set               755
 data/crt.sh                     /usr/bin/crtxray                755
@@ -62,7 +63,7 @@ data/wc                         /root/profile/wc                755
 data/art                        /root/profile/art               755
 
 # --- websocket proxies (restarted only when the file actually changes)
-data/dropbear-ws.py             /usr/local/bin/ws-dropbear      755  ws-dropbear
+data/dropbear-ws.py             /usr/local/bin/ws-dropbear      755  ws-dropbear ws-any
 data/ws-stunnel                 /usr/local/bin/ws-stunnel       755  ws-stunnel
 data/ws-ovpn.py                 /usr/local/bin/ws-ovpn          755  ws-ovpn
 
