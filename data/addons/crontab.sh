@@ -20,5 +20,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
 0 0 * * * root xp
 */5 * * * * root clear-log
-5 0 * * * root backup
 END

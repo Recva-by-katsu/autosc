@@ -109,6 +109,9 @@ CLI: `katsu-update check|apply|enable|disable|interval <menit>|branch <nama>|rep
 Konfigurasi update ada di `/etc/katsutun/update.conf`, sumber repo di
 `/etc/katsutun/repo.conf`, log di `/etc/katsutun/update.log`.
 
+Setelah `rollback`, auto update melewati commit yang dibatalkan dan jalan lagi
+pada commit berikutnya. Untuk berhenti total, pakai `katsu-update disable`.
+
 > Menambah file baru ke script? Daftarkan di `data/manifest.txt`
 > (`<path repo> <path install> <mode> [service]`) supaya ikut terpasang otomatis.
 
@@ -228,6 +231,9 @@ untuk mengatur remote, email penerima, dan password enkripsi. Arsip diunggah
 dalam format `.zip.enc` menggunakan AES-256-CBC dengan PBKDF2; password itu
 diperlukan kembali saat restore. Kredensial penyimpanan dan SMTP hanya disimpan
 di `/etc/katsutun/backup.conf` (mode `600`), tidak pernah di repository.
+
+Backup harian aktif setelah `menu-backup` → **Auto backup** dinyalakan. Restore
+memeriksa arsip dulu, lalu menyimpan data lama di `/root/pre-restore-<waktu>`.
 
 
 ## SlowDNS (SSH over DNS)

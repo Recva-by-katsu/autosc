@@ -89,3 +89,20 @@ Update Your Script
   memangkas log >10 MiB (menyisakan 1000 baris), unduhan HTTP inetbase dihapus,
   dan CHAT_ID Telegram hardcoded dibersihkan.
 
+1.4.5
+- KEAMANAN KRITIS (REST API): password SSH berisi baris baru tidak lagi bisa
+  mengganti password akun lain termasuk root; hapus/renew SSH hanya untuk akun
+  di /etc/xray/ssh.txt (root dan user sistem ditolak, 403); key tidak bisa
+  memberi scope yang tidak dimilikinya; key yang dicabut tidak aktif kembali.
+- API: config.json tetap root:www-data setelah akun dibuat, jadi Xray tidak
+  lagi gagal start. VPS yang sudah terkena diperbaiki otomatis saat API start.
+  Gagal restart Xray kini dilaporkan sebagai error 500.
+- AKUN: renew/hapus di menu VMess, VLESS, Trojan, dan Shadowsocks mencocokkan
+  nama persis (renew "budi" tidak lagi merusak "budi2"). Password dan masa
+  aktif divalidasi. xp melewati akun bertanggal rusak, tidak menghapusnya.
+- BACKUP: jalan dari cron tanpa terminal dan tidak lagi dijadwalkan ganda.
+  Restore memeriksa arsip sebelum menimpa file dan menyimpan data lama.
+- UPDATE: rollback merestart service dan tidak dibatalkan lagi oleh auto update.
+- PROXY WS: tidak mati saat soket habis, koneksi diam diputus setelah 30 detik,
+  dan proses keluar bila gagal bind supaya systemd menghidupkannya lagi.
+

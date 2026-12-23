@@ -1,67 +1,37 @@
 #!/bin/bash
 #############KatsuTun Premium############
-now=$(date +"%Y-%m-%d")
-d2=$(date -d "$now" +%s)
-xray_changed=0
+XRAY_LIB="${KATSU_XRAY_LIB:-/usr/local/lib/katsutun/xray.sh}"
 
-if [ -f /etc/xray/config.json ]; then
-    ##----- Auto Remove Vmess
-    mapfile -t data < <(grep '^### ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
-    for user in "${data[@]}"; do
-        [ -n "$user" ] || continue
-        exp=$(grep -w "^### $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
-        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
-        exp2=$(( (d1 - d2) / 86400 ))
-        if [[ "$exp2" -le 0 ]]; then
-            sed -i "/^### $user $exp/,/^},{/d" /etc/xray/config.json
-            rm -f "/etc/xray/$user-tls.json" "/etc/xray/$user-none.json"
+if [ -r "$XRAY_LIB" ]; then
+    # shellcheck source=data/katsu-xray.sh
+    . "$XRAY_LIB"
+    today=$(date +%F)
+    xray_changed=0
+
+    # Penanda: ### vmess, #& vless, #! trojan, ## shadowsocks
+    for marker in '###' '#&' '#!' '##'; do
+        [ -f "$XRAY_CONFIG" ] || break
+        while read -r user exp; do
+            # Tanggal rusak tidak pernah berarti kedaluwarsa: laporkan, jangan hapus.
+            if ! xray_valid_date "$exp"; then
+                echo "xp: lewati akun $marker $user, tanggal tidak valid: '$exp'" >&2
+                continue
+            fi
+            [[ ! "$exp" > "$today" ]] || continue
+            xray_del "$marker" "$user" "$exp" || continue
             xray_changed=1
-        fi
+            case "$marker" in
+                '###') rm -f "/etc/xray/$user-tls.json" "/etc/xray/$user-none.json" ;;
+                '##')  rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt ;;
+            esac
+        done < <(LC_ALL=C awk -v m="$marker" '$1 == m && $2 ~ /^[A-Za-z0-9_]+$/ { print $2, $3 }' "$XRAY_CONFIG" | sort -u)
     done
 
-    #----- Auto Remove Vless
-    mapfile -t data < <(grep '^#& ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
-    for user in "${data[@]}"; do
-        [ -n "$user" ] || continue
-        exp=$(grep -w "^#& $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
-        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
-        exp2=$(( (d1 - d2) / 86400 ))
-        if [[ "$exp2" -le 0 ]]; then
-            sed -i "/^#& $user $exp/,/^},{/d" /etc/xray/config.json
-            xray_changed=1
-        fi
-    done
-
-    #----- Auto Remove Trojan
-    mapfile -t data < <(grep '^#! ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
-    for user in "${data[@]}"; do
-        [ -n "$user" ] || continue
-        exp=$(grep -w "^#! $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
-        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
-        exp2=$(( (d1 - d2) / 86400 ))
-        if [[ "$exp2" -le 0 ]]; then
-            sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
-            xray_changed=1
-        fi
-    done
-
-    #----- Auto Remove Shadowsocks
-    mapfile -t data < <(grep '^## ' /etc/xray/config.json | cut -d ' ' -f 2 | sort -u)
-    for user in "${data[@]}"; do
-        [ -n "$user" ] || continue
-        exp=$(grep -w "^## $user" /etc/xray/config.json | cut -d ' ' -f 3 | sort -u | head -n1)
-        d1=$(date -d "$exp" +%s 2>/dev/null || continue)
-        exp2=$(( (d1 - d2) / 86400 ))
-        if [[ "$exp2" -le 0 ]]; then
-            sed -i "/^## $user $exp/,/^},{/d" /etc/xray/config.json
-            rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt
-            xray_changed=1
-        fi
-    done
-fi
-
-if [[ "$xray_changed" -eq 1 ]]; then
-    systemctl restart xray >/dev/null 2>&1 || true
+    if [ "$xray_changed" -eq 1 ]; then
+        systemctl restart xray >/dev/null 2>&1 || true
+    fi
+else
+    echo "xp: $XRAY_LIB tidak ada, akun Xray dilewati. Jalankan: katsu-update apply --force" >&2
 fi
 
 ##------ Auto Remove SSH
