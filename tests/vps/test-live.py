@@ -209,7 +209,10 @@ class LiveVps(unittest.TestCase):
                   dict(port=8880, tls="plain", payload=ENHANCED), dict(port=2083, payload=ENHANCED),
                   dict(port=2095, tls="plain", payload=ENHANCED), dict(port=9080, tls="plain", payload=ENHANCED),
                   dict(port=9080, tls="plain")]
-        routes += [dict(port=port, **plain) for port in (22, 444, 143, 90)]
+        routes += [dict(port=port, **plain) for port in (444, 143, 90)]
+        # Cloud images turn passwords off; port 22 must keep the owner's choice.
+        open_22 = "passwordauthentication yes" in sh("sshd", "-T").stdout
+        self.assertEqual(ssh_login("budi", "Rahasia-1!", port=22, **plain)[0], open_22)
         for route in routes:
             with self.subTest(**route):
                 ok, detail = ssh_login("budi", "Rahasia-1!", **route)
@@ -236,6 +239,25 @@ class LiveVps(unittest.TestCase):
                 stop(proc)
         self.assertEqual(api("DELETE", "/ssh/sunek-bantu")[0], 200)
         self.assertEqual(sh("katsu-limit", "get", "sunek-bantu").stdout, "0\n")
+
+    def test_02d_admins_need_keys_on_444(self):
+        """With passwords off, port 444 opens them for SSH accounts only."""
+        conf = Path("/etc/ssh/sshd_config")
+        saved = conf.read_text()
+        try:
+            conf.write_text("PasswordAuthentication no\n" + saved.split("\n# KatsuTun: login password")[0] + "\n")
+            sh("systemctl", "restart", "ssh")
+            sh("katsu-fix-ssh")
+            def allowed(user, port):
+                spec = f"user={user},host=x,addr=9.9.9.9,laddr=1.1.1.1,lport={port}"
+                return "passwordauthentication yes" in sh("sshd", "-T", "-C", spec).stdout
+            self.assertEqual([allowed(*who) for who in (("budi", 444), ("budi", 22), ("root", 444), ("runner", 444))],
+                             [True, False, False, False])
+            ok, detail = ssh_login("budi", "Rahasia-1!", port=444, payload="")
+            self.assertTrue(ok, detail)
+        finally:
+            conf.write_text(saved)
+            sh("systemctl", "restart", "ssh")
 
     def test_03_api_cannot_touch_root(self):
         def root_hash():

@@ -204,7 +204,7 @@ berulang kali; bagian yang ditolak service-nya dikembalikan seperti semula.
 
 | Port | Dilayani oleh | Keterangan |
 |---|---|---|
-| 444 | OpenSSH | `Port` tambahan di `sshd_config`; port lama tetap terbuka |
+| 444 | OpenSSH | `Port` tambahan di `sshd_config`; port lama tetap terbuka. Bila VPS mematikan login password, `Match LocalPort 444` mengizinkannya khusus akun SSH, bukan root/sudo |
 | 90 | Dropbear | `DROPBEAR_EXTRA_ARGS` |
 | 8443 | nginx | Sama persis dengan 443, termasuk Xray |
 | 8880 | `ws-any.service` | `ws-dropbear` tanpa nginx: menerima payload apa pun |

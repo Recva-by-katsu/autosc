@@ -126,6 +126,8 @@ Update Your Script
 - API: username SSH boleh memakai tanda "-".
 - FIX Ubuntu 24.04: login Dropbear tidak tercatat di auth.log, sehingga menu
   user online kosong dan fail2ban tidak melihat penebak password.
+- FIX: di image cloud yang mematikan login password, akun SSH kini bisa masuk
+  lewat port 444. Root dan akun sudo tetap wajib memakai SSH key.
 - FIX: nginx yang gagal start karena port 443 sedang dipakai kini dicoba lagi
   otomatis; katsu-fix-ssh juga menyalakan nginx yang mati.
 - README baru yang ramah pemula; bagian teknis pindah ke docs/TEKNIS.md.

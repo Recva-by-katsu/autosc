@@ -152,6 +152,31 @@ add_ssh_port() {
     warn "Port SSH 444 gagal dibuka, pengaturan lama dikembalikan"
 }
 
+# Image cloud (AWS, DigitalOcean dengan SSH key) mematikan login password, jadi
+# akun SSH ditolak OpenSSH. Izinkan password hanya di port 444 dan bukan untuk
+# root/admin; port lama tetap mengikuti pilihan pemilik VPS.
+add_ssh_password() {
+    local now
+    now=$(sshd -T 2>/dev/null) || return
+    grep -qx 'passwordauthentication no' <<< "$now" && grep -qx 'port 444' <<< "$now" || return
+    grep -q '^Match LocalPort 444 ' "$SSHD_CONF" && return
+    cp -p "$SSHD_CONF" "$SSHD_CONF.katsu-bak"
+    cat >> "$SSHD_CONF" <<'END'
+
+# KatsuTun: login password untuk akun SSH, khusus port 444
+Match LocalPort 444 User *,!root Group *,!root,!sudo,!admin,!wheel,!adm,!docker
+    PasswordAuthentication yes
+    AuthenticationMethods any
+Match all
+END
+    if sshd -t 2>/dev/null; then
+        systemctl try-reload-or-restart ssh
+    else
+        cp -p "$SSHD_CONF.katsu-bak" "$SSHD_CONF"
+        warn "Login password di port 444 ditolak sshd, pengaturan lama dikembalikan"
+    fi
+}
+
 # Port 443 yang sedang dipakai sesaat membuat nginx gagal start dan tetap mati.
 # systemd mencoba lagi sendiri, juga setelah VPS reboot.
 fix_nginx() {
@@ -192,6 +217,7 @@ add_ws_any
 add_ohp_ssh
 fix_stunnel
 add_ssh_port
+add_ssh_password
 fix_nginx
 add_nginx_port
 fix_fail2ban

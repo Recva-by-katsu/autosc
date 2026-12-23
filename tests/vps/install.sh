@@ -32,6 +32,16 @@ kill $watcher 2>/dev/null || true
   echo '-- 443:'; tail -n 40 /tmp/port443
   echo '-- state:'; date +%T; uname -r; sysctl net.ipv4.ip_local_port_range net.ipv4.tcp_tw_reuse
   ss -tanpe 'sport = :443'; grep -i ':01BB ' /proc/net/tcp | head; ls -d /proc/[0-9]*/ns/net | xargs -n1 readlink | sort | uniq -c
+  if ! systemctl is-active nginx; then
+      lsof -nP -i :443
+      for flags in "0 0" "1 0" "1 1"; do python3 -c "
+import socket,sys
+s=socket.socket(); s.setsockopt(1,socket.SO_REUSEADDR,int(sys.argv[1])); s.setsockopt(1,socket.SO_REUSEPORT,int(sys.argv[2]))
+for a in ('0.0.0.0','127.0.0.1'):
+    try: s.bind((a,443)); print(sys.argv,a,'ok'); break
+    except OSError as e: print(sys.argv,a,e)" $flags; done
+      lsof -nP 2>/dev/null | grep -i 'identify protocol' | head -n 5; ss -xlp | head -n 0; systemctl list-sockets --no-pager | grep 443
+  fi
   ps -eo pid,ppid,lstart,args | grep -iE 'nginx|acme|socat|openssl' | grep -v grep
   iptables-save -t nat | grep -E '443|REDIRECT|DNAT'
 } > /tmp/nginx-443 2>&1 || true

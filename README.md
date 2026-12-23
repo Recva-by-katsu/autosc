@@ -96,7 +96,7 @@ PATCH / HTTP/1.1[crlf]Host: [host][crlf]Host: vpn.domainanda.com[crlf]Connection
 | SSH WS tanpa TLS | 80, 8080 |
 | SSH WS dengan TLS | 443, 8443 |
 | SSH WS semua payload | 8880, 2095, dan 2083 (TLS) |
-| OpenSSH | 22, 444 |
+| OpenSSH | 444, dan 22 bila VPS mengizinkan login password |
 | Dropbear | 143, 109, 90 |
 | SSL langsung tanpa payload | 222, 777 |
 | OHP + SSH | 9080 |
