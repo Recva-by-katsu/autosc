@@ -228,7 +228,7 @@ class LiveVps(unittest.TestCase):
         self.assertNotEqual(sh("id", "habis").returncode, 0)
         self.assertEqual(sh("id", "budi").returncode, 0)
         self.assertEqual(markers(), sorted([f"### budi {day(15)}"] + [f"{m} budi {day(10)}" for m in ("#&", "#!", "##")]))
-        self.assertTrue(wait_for(lambda: port_open(10001)))
+        self.assertTrue(wait_for(lambda: port_open(10001)), sh("systemctl", "status", "xray", "--no-pager").stdout)
         ok, detail = xray_connect("vmess", self.accounts["vmess"], "ws")
         self.assertTrue(ok, detail)
 
@@ -262,7 +262,34 @@ class LiveVps(unittest.TestCase):
         ok, detail = ssh_login("budi", "Rahasia-1!")
         self.assertTrue(ok, detail)
 
-    def test_08_nothing_crashed(self):
+    def test_08_fixes_for_vps_installed_before_1_4_6(self):
+        dropin = Path("/etc/systemd/system/xray.service.d/ci.conf")
+        dropin.parent.mkdir(exist_ok=True)
+        dropin.write_text("[Unit]\nStartLimitIntervalSec=10\nStartLimitBurst=5\n")
+        sh("systemctl", "daemon-reload")
+        try:
+            plain = [sh("systemctl", "restart", "xray").returncode for _ in range(8)]
+            self.assertNotEqual(plain[-1], 0, "batas restart systemd tidak tercapai")
+            library = "/usr/local/lib/katsutun/xray.sh"
+            safe = [sh("bash", "-c", f". {library}; xray_restart").returncode for _ in range(8)]
+            self.assertEqual(safe, [0] * 8)
+        finally:
+            shutil.rmtree(dropin.parent)
+            sh("systemctl", "daemon-reload")
+
+        # What the old installer left behind on Debian 12 and Ubuntu 24.04.
+        Path("/etc/default/dropbear").write_text("#DROPBEAR_PORT=143\n#DROPBEAR_EXTRA_ARGS=\"-p 109\"\n")
+        stunnel = Path("/etc/stunnel/stunnel.conf")
+        stunnel.write_text("".join(l for l in stunnel.read_text().splitlines(True) if not l.startswith("pid")))
+        sh("systemctl", "restart", "dropbear", "stunnel4")
+        for _ in range(2):
+            result = sh("katsu-fix-ssh")
+            self.assertEqual(result.stdout + result.stderr, "")
+        self.assertTrue(wait_for(lambda: all(map(port_open, (143, 109, 69, 222, 777)))))
+        ok, detail = ssh_login("budi", "Rahasia-1!")
+        self.assertTrue(ok, detail)
+
+    def test_09_nothing_crashed(self):
         for name in SERVICES:
             with self.subTest(service=name):
                 self.assertEqual(sh("systemctl", "is-active", name).stdout.strip(), "active")

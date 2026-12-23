@@ -39,6 +39,7 @@ data/rebootvps.sh               /usr/bin/rebootvps              755
 data/runcheck                   /usr/bin/runcheck               755
 
 # --- helpers & cron jobs
+data/fix-ssh.sh                 /usr/bin/katsu-fix-ssh          755
 data/xp.sh                      /usr/bin/xp                     755
 data/auto-set.sh                /usr/bin/auto-set               755
 data/crt.sh                     /usr/bin/crtxray                755

@@ -47,7 +47,7 @@ echo ""
 ui_pause
 exec menu-vmess
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "DELETE XRAY USER"
 ui_card_start
@@ -103,7 +103,7 @@ echo ""
 ui_pause
 exec menu-vmess
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "RENEW VMESS USER"
 ui_card_start
@@ -286,7 +286,7 @@ vmesslink1="vmess://$(echo $asu | base64 -w 0)"
 vmesslink2="vmess://$(echo $ask | base64 -w 0)"
 vmesslink3="vmess://$(echo $grpc | base64 -w 0)"
 
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 service cron restart > /dev/null 2>&1
 clear
 ui_title "CREATE VMESS USER" | tee -a /etc/log-create-user.log

@@ -103,7 +103,7 @@ echo ""
 ui_pause
 exec menu-vless
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "RENEW VLESS USER"
 ui_card_start
@@ -151,7 +151,7 @@ echo ""
 ui_pause
 exec menu-vless
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "DELETE VLESS USE"
 ui_card_start
@@ -223,7 +223,7 @@ fi
 vlesslink1="vless://${uuid}@${domain}:$tls?path=/vlessws&security=tls&encryption=none&type=ws&host=${domain}&sni=${domain}#${user}"
 vlesslink2="vless://${uuid}@${domain}:$none?path=/vlessws&encryption=none&type=ws&host=${domain}#${user}"
 vlesslink3="vless://${uuid}@${domain}:$tls?mode=gun&security=tls&encryption=none&type=grpc&serviceName=vless-grpc&sni=${domain}#${user}"
-systemctl restart xray
+xray_restart
 clear
 ui_title "CREATE VLESS USER" | tee -a /etc/log-create-user.log
 ui_card_start | tee -a /etc/log-create-user.log

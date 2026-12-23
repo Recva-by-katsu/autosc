@@ -39,6 +39,13 @@ xray_valid_id() {
 xray_valid_days()   { [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$1" -le 3650 ]; }
 xray_valid_date()   { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$1" +%s >/dev/null 2>&1; }
 
+# Hapus dulu hitungan restart systemd: lebih dari 5 restart dalam 10 detik
+# (misalnya API membuat banyak akun) membuat restart berikutnya ditolak.
+xray_restart() {
+    systemctl reset-failed xray >/dev/null 2>&1
+    systemctl restart xray
+}
+
 # xray_exp <penanda> <user>   tanggal kedaluwarsa pertama; gagal bila tidak ada
 xray_exp() {
     LC_ALL=C awk -v m="$1" -v u="$2" '$1 == m && $2 == u { print $3; found = 1; exit } END { exit !found }' "$XRAY_CONFIG"

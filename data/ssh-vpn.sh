@@ -205,13 +205,12 @@ clear
 echo "=== Install Dropbear ==="
 # install dropbear
 #apt -y install dropbear
-sed -i 's/NO_START=1/NO_START=0/g' /etc/default/dropbear
-sed -i 's/DROPBEAR_PORT=22/DROPBEAR_PORT=143/g' /etc/default/dropbear
-sed -i 's/DROPBEAR_EXTRA_ARGS=/DROPBEAR_EXTRA_ARGS="-p 50000 -p 109 -p 110 -p 69"/g' /etc/default/dropbear
+wget -q -O /usr/bin/katsu-fix-ssh "$RAW/data/fix-ssh.sh" && [ -s /usr/bin/katsu-fix-ssh ] || { echo -e "[ ${red}ERROR${NC} ] Gagal unduh fix-ssh.sh" >&2; exit 1; }
+chmod 755 /usr/bin/katsu-fix-ssh
 echo "/bin/false" >> /etc/shells
 echo "/usr/sbin/nologin" >> /etc/shells
 /etc/init.d/ssh restart
-/etc/init.d/dropbear restart
+katsu-fix-ssh
 
 # install squid
 cd
@@ -229,6 +228,7 @@ cd
 # install stunnel
 #apt install stunnel4 -y
 cat > /etc/stunnel/stunnel.conf <<-END
+pid = /run/stunnel4.pid
 cert = /etc/stunnel/stunnel.pem
 client = no
 socket = a:SO_REUSEADDR=1
@@ -315,7 +315,6 @@ wget -q -O /etc/issue.net "$RAW/data/issue.net"
 sed -i -e "s|__BRAND__|${BRAND:-KatsuTun Premium}|g" -e "s|__CONTACT__|${REPO_URL#https://}|g" /etc/issue.net
 chmod +x /etc/issue.net
 echo "Banner /etc/issue.net" >> /etc/ssh/sshd_config
-sed -i 's@DROPBEAR_BANNER=""@DROPBEAR_BANNER="/etc/issue.net"@g' /etc/default/dropbear
 
 # download script
 cd /usr/bin

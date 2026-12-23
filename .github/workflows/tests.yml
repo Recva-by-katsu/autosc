@@ -21,7 +21,7 @@ jobs:
       - name: Shell syntax
         run: git ls-files -z '*.sh' | xargs -0 -n1 bash -n
       - name: ShellCheck
-        run: shellcheck -S warning data/katsu-xray.sh data/xp.sh data/backup.sh data/restore.sh data/autobackup.sh
+        run: shellcheck -S warning data/katsu-xray.sh data/fix-ssh.sh data/xp.sh data/backup.sh data/restore.sh data/autobackup.sh
       - name: Tests
         run: |
           rc=0

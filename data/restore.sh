@@ -66,5 +66,6 @@ if [ -d "$src/alexxa-pro" ]; then cp -r "$src/alexxa-pro" "$ROOT/var/lib/"; fi
 for f in passwd group shadow gshadow crontab; do
     cp "$src/$f" "$ROOT/etc/$f"
 done
+systemctl reset-failed xray >/dev/null 2>&1
 systemctl restart xray >/dev/null 2>&1 || echo "[WARN] Xray gagal restart. Cek: journalctl -u xray"
 echo "Done"

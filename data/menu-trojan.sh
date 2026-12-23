@@ -95,7 +95,7 @@ echo ""
 ui_pause
 exec menu-trojan
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "DELETE TROJAN USER"
 ui_card_start
@@ -152,7 +152,7 @@ echo ""
 ui_pause
 exec menu-trojan
 fi
-systemctl restart xray > /dev/null 2>&1
+xray_restart > /dev/null 2>&1
 clear
 ui_title "RENEW TROJAN USER"
 ui_card_start
@@ -222,7 +222,7 @@ echo ""
 ui_pause
 exec menu-trojan
 fi
-systemctl restart xray
+xray_restart
 trojanlink1="trojan://${uuid}@${domain}:${tr}?mode=gun&security=tls&type=grpc&serviceName=trojan-grpc&sni=${domain}#${user}"
 trojanlink="trojan://${uuid}@${domain}:${tr}?path=%2Ftrojan&security=tls&host=${domain}&type=ws&sni=${domain}#${user}"
 clear
