@@ -280,13 +280,13 @@ fix_fail2ban() {
             printf '\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n' >>"$jail"
         fi
         if ! grep -qE '^\[dropbear\]' "$jail"; then
-            printf '\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69\nmaxretry = 5\n' >>"$jail"
+            printf '\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69,90\nmaxretry = 5\n' >>"$jail"
         fi
         changed "fail2ban: ignoreip + proteksi dropbear ditambahkan ke jail.local"
     else
         [ -d "$(p /etc/fail2ban)" ] || { kept "fail2ban tidak terpasang"; return 0; }
         mkdir -p "$(dirname "$jail")"
-        printf '# KatsuTun Premium - jail.local\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n\n[sshd]\nenabled = true\nmaxretry = 5\n\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69\nmaxretry = 5\n' >"$jail"
+        printf '# KatsuTun Premium - jail.local\n[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbantime = 3600\nfindtime = 600\nmaxretry = 5\n\n[sshd]\nenabled = true\nmaxretry = 5\n\n[dropbear]\nenabled = true\nport = 143,50000,109,110,69,90\nmaxretry = 5\n' >"$jail"
         changed "fail2ban: jail.local dibuat (sshd + dropbear, ban 1 jam, whitelist localhost)"
     fi
     svc_restart fail2ban

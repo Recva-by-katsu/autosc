@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import socket
@@ -22,23 +23,26 @@ DOMAIN = "vps.autosc.invalid"
 CONFIG = Path("/etc/xray/config.json")
 CERT = "/etc/xray/xray.crt"
 SERVICES = ["ssh", "dropbear", "stunnel4", "squid", "nginx", "xray", "ws-dropbear", "ws-stunnel", "ws-ovpn",
-            "cron", "autosc-api"]
+            "ws-any", "ohp-ssh", "cron", "autosc-api"]
 WORK = Path(tempfile.mkdtemp())
-# Opens an SSH-WS connection like HTTP Custom / HTTP Injector: TLS, upgrade
-# payload, then raw SSH bytes. Used as ssh ProxyCommand.
+# Opens a tunnel like HTTP Custom / HTTP Injector: optional TLS, a payload, then
+# raw SSH bytes. Used as ssh ProxyCommand: ws.py <port> <tls|plain> <source ip> <payload>
 WS_CLIENT = '''
 import os, socket, ssl, sys, threading
-context = ssl.create_default_context(cafile="%s")
-context.check_hostname = False
-raw = socket.create_connection(("127.0.0.1", 443), timeout=20)
-s = context.wrap_socket(raw, server_hostname="%s")
-s.sendall(b"GET / HTTP/1.1\\r\\nHost: %s\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n")
+port, tls, source, payload = sys.argv[1:]
+s = socket.create_connection(("127.0.0.1", int(port)), timeout=20, source_address=(source, 0))
+if tls == "tls":
+    context = ssl.create_default_context(cafile="%s")
+    context.check_hostname = False
+    if port == "2083": context.verify_mode = ssl.CERT_NONE  # stunnel has its own certificate
+    s = context.wrap_socket(s, server_hostname="%s")
+s.sendall(payload.replace("[crlf]", "\\r\\n").encode())
 head = b""
 while b"\\r\\n\\r\\n" not in head:
     data = s.recv(1)
     if not data: sys.exit("closed: %%r" %% head)
     head += data
-if b" 101 " not in head.split(b"\\r\\n")[0] + b" ": sys.exit("no upgrade: %%r" %% head)
+if head.split(b" ")[1:2] not in ([b"101"], [b"200"]): sys.exit("no upgrade: %%r" %% head)
 s.settimeout(None)
 def up():
     while True:
@@ -50,7 +54,10 @@ while True:
     data = s.recv(16384)
     if not data: break
     os.write(1, data)
-''' % (CERT, DOMAIN, DOMAIN)
+''' % (CERT, DOMAIN)
+PAYLOAD = f"GET / HTTP/1.1[crlf]Host: {DOMAIN}[crlf]Connection: Upgrade[crlf]User-Agent: x[crlf]Upgrade: websocket[crlf][crlf]"
+ENHANCED = ("PATCH / HTTP/1.1[crlf]Host: bug.com[crlf]Host: sunek[crlf]Connection: Upgrade[crlf]User-Agent: x[crlf]"
+            "Upgrade: websocket[crlf][crlf]")
 
 
 def sh(*cmd, **kw):
@@ -89,27 +96,42 @@ def api(method, path, body=None):
     return int(code or 0), json.loads(text) if text.strip().startswith("{") else text + result.stderr
 
 
-def ssh_login(user, password):
-    """Log in over SSH-WS and fetch the local web server through the tunnel."""
+def ssh_tunnel(user, password, forward, port=443, tls="tls", payload=PAYLOAD, source="127.0.0.1"):
+    """Start ssh through the tunnel; an empty payload means plain SSH to the port."""
     client = WORK / "ws.py"
     client.write_text(WS_CLIENT)
-    log = WORK / "ssh.log"
+    log = WORK / f"ssh-{forward}.log"
+    route = ["-p", str(port), f"{user}@127.0.0.1"]
+    if payload:
+        command = " ".join(shlex.quote(str(x)) for x in (sys.executable, client, port, tls, source, payload))
+        route = ["-o", "ProxyCommand=" + command.replace("%", "%%"), f"{user}@{DOMAIN}"]
     proc = subprocess.Popen(
-        ["sshpass", "-p", password, "ssh", "-N", "-L", "18081:127.0.0.1:81", "-o", "StrictHostKeyChecking=no",
+        ["sshpass", "-p", password, "ssh", "-N", "-L", f"{forward}:127.0.0.1:81", "-o", "StrictHostKeyChecking=no",
          "-o", "UserKnownHostsFile=/dev/null", "-o", "ExitOnForwardFailure=yes", "-o", "PubkeyAuthentication=no",
-         "-o", "NumberOfPasswordPrompts=1", "-o", f"ProxyCommand={sys.executable} {client}", f"{user}@{DOMAIN}"],
+         "-o", "NumberOfPasswordPrompts=1", "-o", "ServerAliveInterval=5", *route],
         stdout=subprocess.DEVNULL, stderr=log.open("w"), stdin=subprocess.DEVNULL, start_new_session=True)
+    wait_for(lambda: port_open(forward) or proc.poll() is not None)
+    return proc, log
+
+
+def stop(proc):
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGTERM)
+    proc.wait()
+
+
+def ssh_login(user, password, **route):
+    """Log in and fetch the local web server through the tunnel."""
+    proc, log = ssh_tunnel(user, password, 18081, **route)
     try:
-        if not wait_for(lambda: port_open(18081) or proc.poll() is not None) or proc.poll() is not None:
+        if proc.poll() is not None or not port_open(18081):
             return False, log.read_text()
         with urllib.request.urlopen("http://127.0.0.1:18081/", timeout=10) as reply:
             return reply.status == 200, "tunnel ok"
     except OSError as exc:
         return False, f"{exc}; {log.read_text()}"
     finally:
-        if proc.poll() is None:
-            os.killpg(proc.pid, signal.SIGTERM)
-        proc.wait()
+        stop(proc)
 
 
 def xray_connect(proto, secret, transport):
@@ -179,6 +201,64 @@ class LiveVps(unittest.TestCase):
             ok, detail = ssh_login(user, password)
             self.assertTrue(ok, detail)
         self.assertFalse(ssh_login("budi", "salah")[0])
+
+    def test_02b_every_ssh_port(self):
+        plain = {"payload": ""}
+        routes = [dict(port=80, tls="plain"), dict(port=8080, tls="plain"), dict(port=8443),
+                  dict(port=8880, tls="plain"), dict(port=2083),
+                  dict(port=8880, tls="plain", payload=ENHANCED), dict(port=2083, payload=ENHANCED),
+                  dict(port=2095, tls="plain", payload=ENHANCED), dict(port=9080, tls="plain", payload=ENHANCED),
+                  dict(port=9080, tls="plain")]
+        routes += [dict(port=port, **plain) for port in (444, 143, 90)]
+        # Cloud images turn passwords off; port 22 must keep the owner's choice.
+        open_22 = "passwordauthentication yes" in sh(
+            "sshd", "-T", "-C", "user=nobody,host=x,addr=127.0.0.1,laddr=127.0.0.1,lport=22").stdout
+        self.assertEqual(ssh_login("budi", "Rahasia-1!", port=22, **plain)[0], open_22)
+        for route in routes:
+            with self.subTest(**route):
+                ok, detail = ssh_login("budi", "Rahasia-1!", **route)
+                self.assertTrue(ok, detail)
+
+    def test_02c_ip_limit_cuts_newest(self):
+        status, reply = api("POST", "/ssh", {"username": "sunek-bantu", "password": "tess", "expired": 1, "limit_ip": 1})
+        self.assertEqual((status, reply.get("limit_ip")), (201, 1), reply)
+        first, log1 = ssh_tunnel("sunek-bantu", "tess", 18084)
+        time.sleep(2)
+        second, log2 = ssh_tunnel("sunek-bantu", "tess", 18085, port=80, tls="plain", source="127.0.0.2")
+        other, _ = ssh_tunnel("budi", "Rahasia-1!", 18086, source="127.0.0.3")
+        try:
+            self.assertEqual((first.poll(), second.poll()), (None, None), log1.read_text() + log2.read_text())
+            seen = sh("katsu-limit", "list")
+            self.assertIn("127.0.0.1, 127.0.0.2", seen.stdout, seen.stderr + sh(
+                "bash", "-c", "tail -n 5 /var/log/auth.log; systemctl cat dropbear; ss -Htnpi | grep -A1 dropbear").stdout)
+            # The real cron job does this; nothing here calls katsu-limit.
+            self.assertTrue(wait_for(lambda: second.poll() is not None, 200), sh("katsu-limit", "list").stdout)
+            self.assertIsNone(first.poll(), log1.read_text())
+            self.assertIsNone(other.poll())
+        finally:
+            for proc in (first, second, other):
+                stop(proc)
+        self.assertEqual(api("DELETE", "/ssh/sunek-bantu")[0], 200)
+        self.assertEqual(sh("katsu-limit", "get", "sunek-bantu").stdout, "0\n")
+
+    def test_02d_admins_need_keys_on_444(self):
+        """With passwords off, port 444 opens them for SSH accounts only."""
+        conf = Path("/etc/ssh/sshd_config")
+        saved = conf.read_text()
+        try:
+            conf.write_text("PasswordAuthentication no\n" + saved.split("\n# KatsuTun: login password")[0] + "\n")
+            sh("systemctl", "restart", "ssh")
+            sh("katsu-fix-ssh")
+            def allowed(user, port):
+                spec = f"user={user},host=x,addr=9.9.9.9,laddr=1.1.1.1,lport={port}"
+                return "passwordauthentication yes" in sh("sshd", "-T", "-C", spec).stdout
+            self.assertEqual([allowed(*who) for who in (("budi", 444), ("budi", 22), ("root", 444), ("runner", 444))],
+                             [True, False, False, False])
+            ok, detail = ssh_login("budi", "Rahasia-1!", port=444, payload="")
+            self.assertTrue(ok, detail)
+        finally:
+            conf.write_text(saved)
+            sh("systemctl", "restart", "ssh")
 
     def test_03_api_cannot_touch_root(self):
         def root_hash():
@@ -277,17 +357,37 @@ class LiveVps(unittest.TestCase):
             shutil.rmtree(dropin.parent)
             sh("systemctl", "daemon-reload")
 
-        # What the old installer left behind on Debian 12 and Ubuntu 24.04.
+        # What the old installer left behind on Debian 12 and Ubuntu 24.04,
+        # without any of the ports added in 1.5.0.
         Path("/etc/default/dropbear").write_text("#DROPBEAR_PORT=143\n#DROPBEAR_EXTRA_ARGS=\"-p 109\"\n")
         stunnel = Path("/etc/stunnel/stunnel.conf")
-        stunnel.write_text("".join(l for l in stunnel.read_text().splitlines(True) if not l.startswith("pid")))
-        sh("systemctl", "restart", "dropbear", "stunnel4")
+        text = stunnel.read_text().split("\n[ws-any]")[0]
+        stunnel.write_text("".join(l for l in text.splitlines(True) if not l.startswith("pid")))
+        for conf, words in (("/etc/ssh/sshd_config", ("Port 22\n", "Port 444\n")),
+                            ("/etc/nginx/conf.d/xray.conf", ("8443",))):
+            lines = Path(conf).read_text().splitlines(True)
+            Path(conf).write_text("".join(l for l in lines if not any(w in l for w in words)))
+        log_fix = Path("/etc/systemd/system/dropbear.service.d/katsu-log.conf")
+        had_log_fix = log_fix.exists()
+        self.assertEqual(had_log_fix, "24.04" in Path("/etc/os-release").read_text())
+        log_fix.unlink() if had_log_fix else None
+        for name in ("ws-any", "ohp-ssh"):
+            sh("systemctl", "disable", "--now", name)
+            Path(f"/etc/systemd/system/{name}.service").unlink()
+        sh("systemctl", "daemon-reload")
+        sh("systemctl", "stop", "ssh.service", "ssh.socket")
+        sh("systemctl", "restart", "ssh.socket") if "24.04" in Path("/etc/os-release").read_text() else None
+        sh("systemctl", "restart", "ssh", "dropbear", "stunnel4")
+        sh("systemctl", "stop", "nginx")
+        self.assertFalse(any(map(port_open, (444, 8443, 8880, 2083, 9080))))
         for _ in range(2):
             result = sh("katsu-fix-ssh")
-            self.assertEqual(result.stdout + result.stderr, "")
-        self.assertTrue(wait_for(lambda: all(map(port_open, (143, 109, 69, 222, 777)))))
-        ok, detail = ssh_login("budi", "Rahasia-1!")
-        self.assertTrue(ok, detail)
+            self.assertEqual(result.stdout + result.stderr, "Port aktif      : 22 444 143 90 80 443 8443 8880 2083 9080\n")
+        self.assertEqual(log_fix.exists(), had_log_fix)
+        self.assertTrue(wait_for(lambda: all(map(port_open, (109, 69, 222, 777)))))
+        for route in ({}, dict(port=2083, payload=ENHANCED), dict(port=444, payload="")):
+            ok, detail = ssh_login("budi", "Rahasia-1!", **route)
+            self.assertTrue(ok, detail)
 
     def test_09_nothing_crashed(self):
         for name in SERVICES:

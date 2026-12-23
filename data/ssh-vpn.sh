@@ -288,11 +288,12 @@ maxretry = 5
 
 [sshd]
 enabled = true
+port = ssh,444
 maxretry = 5
 
 [dropbear]
 enabled = true
-port = 143,50000,109,110,69
+port = 143,50000,109,110,69,90
 maxretry = 5
 JAIL
 systemctl enable fail2ban >/dev/null 2>&1 || true

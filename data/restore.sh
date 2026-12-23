@@ -68,4 +68,5 @@ for f in passwd group shadow gshadow crontab; do
 done
 systemctl reset-failed xray >/dev/null 2>&1
 systemctl restart xray >/dev/null 2>&1 || echo "[WARN] Xray gagal restart. Cek: journalctl -u xray"
+[ ! -x /usr/bin/katsu-limit ] || /usr/bin/katsu-limit cron   # limit IP ikut dipulihkan
 echo "Done"

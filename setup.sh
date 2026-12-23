@@ -242,6 +242,8 @@ wget -q -O /usr/bin/katsu-update "$RAW/data/katsu-update.sh" && chmod +x /usr/bi
 # writes /opt/.ver and enables the auto update cron (manage with menu-update).
 katsu-update apply --force
 katsu-update enable
+# Port tambahan (444, 90, 8443, 8880, 2083, 9080): semua service sudah ada di sini.
+katsu-fix-ssh
 # Telegram backup sender (used by menu-backup); previously installed by update.sh
 mkdir -p /etc/lukman
 wget -q -O /etc/lukman/dependencies.sh "$RAW/data/v1.1.0/dependencies.sh"; bash /etc/lukman/dependencies.sh
@@ -286,11 +288,13 @@ echo "   >>> Service & Port"  | tee -a log-install.txt
 echo ""  | tee -a log-install.txt
 echo "    [INFORMASI SSH ]" | tee -a log-install.txt
 echo "    -------------------------" | tee -a log-install.txt
-echo "   - OpenSSH                 : 22"  | tee -a log-install.txt
-echo "   - Stunnel4                : 447, 777"  | tee -a log-install.txt
-echo "   - Dropbear                : 109, 143"  | tee -a log-install.txt
-echo "   - SSH Websocket           : 80"  | tee -a log-install.txt
-echo "   - SSH SSL Websocket       : 443"  | tee -a log-install.txt
+echo "   - OpenSSH                 : 22, 444"  | tee -a log-install.txt
+echo "   - Stunnel4                : 222, 777"  | tee -a log-install.txt
+echo "   - Dropbear                : 109, 143, 90"  | tee -a log-install.txt
+echo "   - SSH Websocket           : 80, 8080"  | tee -a log-install.txt
+echo "   - SSH SSL Websocket       : 443, 8443"  | tee -a log-install.txt
+echo "   - SSH WS semua payload    : 8880, 2083 (TLS)"  | tee -a log-install.txt
+echo "   - OHP SSH                 : 9080"  | tee -a log-install.txt
 echo ""  | tee -a log-install.txt
 echo "    [INFORMASI  Badvpn, Nginx]" | tee -a log-install.txt
 echo "    ---------------------------" | tee -a log-install.txt

@@ -14,7 +14,7 @@ ui_title "SERVER STATUS"
 ui_card_start
 systemctl daemon-reload
 ui_notice "Starting ..."
-katsu-fix-ssh 2>/dev/null
+katsu-fix-ssh >/dev/null 2>&1
 sleep 1
 systemctl restart ssh
 ui_notice "Restarting SSH Services"

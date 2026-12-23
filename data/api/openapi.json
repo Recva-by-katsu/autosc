@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "KatsuTun Premium API",
-    "version": "1.0.0",
-    "description": "REST API untuk seluruh fitur panel autoscript: akun SSH, VMess, VLESS, Trojan dan Shadowsocks, informasi sistem, kontrol service, serta manajemen API key.\n\n## Autentikasi\n\nSemua endpoint (kecuali `/health` dan `/openapi.json`) memerlukan API key. Kirim lewat salah satu header berikut:\n\n```\nX-API-Key: asc_xxxxxxxxxxxxxxxxxxxx\nAuthorization: Bearer asc_xxxxxxxxxxxxxxxxxxxx\n```\n\nBuat key pertama di VPS lewat menu `API` (`menu` → `13`) atau perintah `menu-api`. Key hanya ditampilkan sekali saat dibuat — simpan baik-baik.\n\n## Base URL\n\n```\nhttps://DOMAIN-ANDA/api\n```\n\n## Catatan umum\n\n- `expired` selalu dalam satuan **hari** dihitung dari sekarang.\n- `username` wajib 1-32 karakter `a-z A-Z 0-9 _`.\n- Untuk VMess/VLESS/Trojan/SS, bila `uuid` tidak diisi maka akan dibuat acak.\n- Menambah atau menghapus akun Xray otomatis me-restart service `xray`.",
+    "version": "1.1.0",
+    "description": "REST API untuk seluruh fitur panel autoscript: akun SSH, VMess, VLESS, Trojan dan Shadowsocks, informasi sistem, kontrol service, serta manajemen API key.\n\n## Autentikasi\n\nSemua endpoint (kecuali `/health` dan `/openapi.json`) memerlukan API key. Kirim lewat salah satu header berikut:\n\n```\nX-API-Key: asc_xxxxxxxxxxxxxxxxxxxx\nAuthorization: Bearer asc_xxxxxxxxxxxxxxxxxxxx\n```\n\nBuat key pertama di VPS lewat menu `API` (`menu` → `13`) atau perintah `menu-api`. Key hanya ditampilkan sekali saat dibuat — simpan baik-baik.\n\n## Base URL\n\n```\nhttps://DOMAIN-ANDA/api\n```\n\n## Catatan umum\n\n- `expired` selalu dalam satuan **hari** dihitung dari sekarang.\n- `username` wajib 1-32 karakter `a-z A-Z 0-9 _`. Khusus SSH boleh memakai `-`, asal bukan di depan.\n- `limit_ip` (SSH) membatasi jumlah IP yang memakai akun bersamaan; `0` berarti tanpa batas.\n- Untuk VMess/VLESS/Trojan/SS, bila `uuid` tidak diisi maka akan dibuat acak.\n- Menambah atau menghapus akun Xray otomatis me-restart service `xray`.",
     "license": { "name": "Mengikuti lisensi repository autoscript" }
   },
   "servers": [
@@ -45,7 +45,8 @@
         "properties": {
           "username": { "type": "string", "example": "budi" },
           "expired": { "type": "string", "format": "date", "example": "2026-10-12" },
-          "days_left": { "type": "integer", "nullable": true, "example": 30 }
+          "days_left": { "type": "integer", "nullable": true, "example": 30 },
+          "limit_ip": { "type": "integer", "description": "Hanya untuk SSH, 0 = tanpa batas", "example": 2 }
         }
       },
       "AccountList": {
@@ -112,9 +113,10 @@
         "type": "object",
         "required": ["username", "password", "expired"],
         "properties": {
-          "username": { "type": "string", "pattern": "^[a-zA-Z0-9_]{1,32}$", "example": "budi" },
+          "username": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$", "example": "budi" },
           "password": { "type": "string", "maxLength": 128, "example": "rahasia123" },
-          "expired": { "type": "integer", "minimum": 1, "maximum": 3650, "example": 30 }
+          "expired": { "type": "integer", "minimum": 1, "maximum": 3650, "example": 30 },
+          "limit_ip": { "type": "integer", "minimum": 0, "maximum": 100, "default": 0, "description": "Jumlah IP yang boleh memakai akun ini bersamaan. IP terbaru diputus bila melebihi batas. `0` = tanpa batas.", "example": 2 }
         }
       },
       "SshAccount": {
@@ -123,6 +125,7 @@
           "username": { "type": "string", "example": "budi" },
           "password": { "type": "string", "example": "rahasia123" },
           "expired": { "type": "string", "format": "date", "example": "2026-10-12" },
+          "limit_ip": { "type": "integer", "description": "0 = tanpa batas", "example": 2 },
           "host": { "type": "string", "example": "vpn.contoh.com" },
           "ip": { "type": "string", "example": "203.0.113.10" },
           "ports": {
@@ -134,8 +137,8 @@
               "ssh_ssl_websocket": { "type": "string", "example": "443" },
               "stunnel": { "type": "string", "example": "222" },
               "squid": { "type": "string", "example": "3128" },
-              "ohp_ssh": { "type": "string" },
-              "ohp_dropbear": { "type": "string" },
+              "ohp_ssh": { "type": "string", "example": "9080" },
+              "ohp_dropbear": { "type": "string", "example": "9080" },
               "ohp_openvpn": { "type": "string", "example": "8787" },
               "udpgw": { "type": "string", "example": "7100-7900" }
             }
@@ -237,7 +240,7 @@
     "parameters": {
       "Username": {
         "name": "username", "in": "path", "required": true,
-        "schema": { "type": "string", "pattern": "^[a-zA-Z0-9_]{1,32}$" },
+        "schema": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$" },
         "example": "budi"
       }
     }
@@ -253,7 +256,7 @@
         "responses": {
           "200": {
             "description": "API hidup",
-            "content": { "application/json": { "example": { "status": "ok", "version": "1.0.0" } } }
+            "content": { "application/json": { "example": { "status": "ok", "version": "1.1.0" } } }
           }
         }
       }
