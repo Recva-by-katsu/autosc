@@ -1,0 +1,44 @@
+# Memasang setup.sh di VM Ubuntu kosong (systemd + root, seperti VPS baru), lalu
+# memakai hasilnya: API, SSH-WS, Xray, menu, xp, backup, dan restore.
+# Jalankan manual: tab Actions -> VPS test -> Run workflow.
+name: VPS test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [setup.sh, "data/**", "tests/vps/**", .github/workflows/vps-test.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vps:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Install (setup.sh)
+        timeout-minutes: 30
+        run: sudo -H tests/vps/install.sh "$SHA"
+      - name: Pakai seperti VPS sungguhan
+        run: sudo -H python3 tests/vps/test-live.py
+      - name: Log layanan
+        if: failure()
+        run: |
+          sudo tail -n 150 /root/ci-install.log
+          for s in xray nginx autosc-api ws-stunnel dropbear stunnel4 openvpn@server-tcp-1194; do
+            echo "::group::$s"; sudo journalctl -u "$s" -n 40 --no-pager; echo "::endgroup::"
+          done

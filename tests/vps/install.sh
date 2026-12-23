@@ -1,0 +1,25 @@
+#!/bin/bash
+# Jalankan setup.sh tanpa ditunggui. HANYA untuk VM sekali pakai (CI): installer
+# mengganti konfigurasi SSH, PAM, nginx, dan iptables mesin ini.
+# Pemakaian: install.sh <commit sha>
+set -euo pipefail
+[ "${GITHUB_ACTIONS:-}" = true ] || [ "${SUDO_USER:-}" = runner ] || { echo "Hanya untuk runner CI."; exit 1; }
+sha=$1
+here=$(cd "$(dirname "$0")/../.." && pwd)
+
+export HOME=/root TERM=xterm DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+export GH_BRANCH="$sha"
+# katsu-update menanyakan commit terbaru ke API GitHub; jawab dengan commit yang
+# sedang diuji supaya tidak kena rate limit IP bersama milik runner.
+export KATSU_GH_API=file:///tmp/gh-api
+mkdir -p "/tmp/gh-api/repos/Recva-by-katsu/autosc/commits"
+printf %s "$sha" > "/tmp/gh-api/repos/Recva-by-katsu/autosc/commits/$sha"
+
+cd /root
+sed 's/^reboot$/echo "reboot dilewati di CI"/' "$here/setup.sh" > /root/setup.sh
+# TLD .invalid tidak pernah ada, jadi installer memakai sertifikat self-signed.
+start=$SECONDS
+echo "vps.autosc.invalid" | bash /root/setup.sh > /root/ci-install.log 2>&1 || {
+    echo "setup.sh gagal"; tail -n 100 /root/ci-install.log; exit 1; }
+echo "Installer selesai dalam $(( (SECONDS - start) / 60 )) menit"
+grep -aE 'ERROR|E: |command not found|No such file|Failed to' /root/ci-install.log | sort | uniq -c | sort -rn | head -n 60 || true
