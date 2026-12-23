@@ -211,7 +211,8 @@ class LiveVps(unittest.TestCase):
                   dict(port=9080, tls="plain")]
         routes += [dict(port=port, **plain) for port in (444, 143, 90)]
         # Cloud images turn passwords off; port 22 must keep the owner's choice.
-        open_22 = "passwordauthentication yes" in sh("sshd", "-T").stdout
+        open_22 = "passwordauthentication yes" in sh(
+            "sshd", "-T", "-C", "user=nobody,host=x,addr=127.0.0.1,laddr=127.0.0.1,lport=22").stdout
         self.assertEqual(ssh_login("budi", "Rahasia-1!", port=22, **plain)[0], open_22)
         for route in routes:
             with self.subTest(**route):

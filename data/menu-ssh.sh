@@ -56,7 +56,7 @@ ui_kv "Non TLS" "$(ports 80 8080)"
 ui_kv "Any payload" "$(ports 8880 2095)"
 ui_kv "Any + TLS" "$(ports 2083)"
 # Port 22 menolak akun SSH bila pemilik VPS mematikan login password.
-if sshd -T 2>/dev/null | grep -qx 'passwordauthentication no'; then ui_kv "OpenSSH" "$(ports 444)"; else ui_kv "OpenSSH" "$(ports 22 444)"; fi
+if sshd -T -C user=nobody,host=x,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null | grep -qx 'passwordauthentication no'; then ui_kv "OpenSSH" "$(ports 444)"; else ui_kv "OpenSSH" "$(ports 22 444)"; fi
 ui_kv "Dropbear" "$(ports 143 109 90)"
 ui_kv "SSL direct" "$(ports 222 777)"
 ui_kv "OHP + SSH" "$(ports 9080)"

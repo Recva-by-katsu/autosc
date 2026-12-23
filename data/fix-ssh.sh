@@ -8,6 +8,9 @@ SSHD_CONF=/etc/ssh/sshd_config
 NGINX_CONF=/etc/nginx/conf.d/xray.conf
 
 listening() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; }
+# Pengaturan sshd yang berlaku di luar port 444. Tanpa -C, `sshd -T` gagal bila
+# ada blok `Match LocalPort`; tanpa /run/sshd, gagal bila ssh.service berhenti.
+sshd_config() { mkdir -p /run/sshd; sshd -T -C user=nobody,host=x,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null; }
 wait_port() { local _; for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$1" && return 0; sleep 0.5; done; return 1; }
 warn() { echo "[WARN] $*"; }
 
@@ -132,8 +135,8 @@ restart_sshd() {
 add_ssh_port() {
     local old line port ok=1
     [ -s "$SSHD_CONF" ] && ! listening 444 || return
-    old=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }')
-    [ -n "$old" ] || return
+    old=$(sshd_config | awk '$1 == "port" { print $2 }')
+    [ -n "$old" ] || { warn "Pengaturan sshd tidak terbaca, port 444 dilewati. Cek: sshd -t"; return; }
     grep -qx 444 <<< "$old" && return
     line='Port 444'
     # Baris Port pertama menggantikan port 22 bawaan, jadi tulis juga port itu.
@@ -157,7 +160,7 @@ add_ssh_port() {
 # root/admin; port lama tetap mengikuti pilihan pemilik VPS.
 add_ssh_password() {
     local now
-    now=$(sshd -T 2>/dev/null) || return
+    now=$(sshd_config) || return
     grep -qx 'passwordauthentication no' <<< "$now" && grep -qx 'port 444' <<< "$now" || return
     grep -q '^Match LocalPort 444 ' "$SSHD_CONF" && return
     cp -p "$SSHD_CONF" "$SSHD_CONF.katsu-bak"
