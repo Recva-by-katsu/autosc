@@ -19,6 +19,8 @@ CONF="$CONF_DIR/update.conf"
 REPO_CONF="$CONF_DIR/repo.conf"
 STATE_COMMIT="$CONF_DIR/commit"
 STATE_LATEST="$CONF_DIR/latest"
+# Commit the user rolled back from; "auto" must not reinstall it.
+STATE_HOLD="$CONF_DIR/hold"
 STATE_LASTCHECK="$CONF_DIR/lastcheck"
 LOG="$CONF_DIR/update.log"
 BACKUP_DIR="$CONF_DIR/backup"
@@ -152,6 +154,16 @@ latest_commit() {
 
 remote_version() { curl_gh "$GH_RAW/$REPO/$1/data/version" 2>/dev/null | tr -d '[:space:]'; }
 
+# restart_changed <service>...   restart each enabled service once
+restart_changed() {
+    local s
+    [ "$RESTART_SERVICES" = "on" ] && [ $# -gt 0 ] || return 0
+    for s in $(printf '%s\n' "$@" | sort -u); do
+        systemctl is-enabled "$s" >/dev/null 2>&1 || continue
+        systemctl restart "$s" 2>/dev/null && log "  restarted $s" || log "  [WARN] restart $s failed"
+    done
+}
+
 # ------------------------------------------------------------------- apply
 apply() {
     local force=0 sha cur tmp manifest changed=0 failed=0 services=() n=0
@@ -168,6 +180,9 @@ apply() {
     if [ "$sha" = "$cur" ] && [ $force -eq 0 ]; then
         log "[OK] already up to date (${sha:0:7})"
         return $E_OK
+    fi
+    if [ -n "$AUTO_RUN" ] && [ "$sha" = "$(cat "$STATE_HOLD" 2>/dev/null)" ]; then
+        return $E_OK   # rolled back from this commit; wait for a newer one
     fi
 
     tmp=$(mktemp -d) || return $E_ERR
@@ -191,7 +206,6 @@ apply() {
     done < "$manifest"
     [ $failed -eq 1 ] && { log "[ERROR] update aborted, nothing changed"; return $E_ERR; }
 
-    rm -rf "$BACKUP_DIR"; mkdir -p "$BACKUP_DIR"
     n=0
     while read -r src dst mode svc; do
         [[ -z "$src" || "$src" == \#* ]] && continue
@@ -199,6 +213,12 @@ apply() {
         dst="$ROOT$dst"
         if [ -f "$dst" ] && cmp -s "$tmp/$n" "$dst"; then
             continue
+        fi
+        # Keep the previous backup until there is something new to back up.
+        if [ $changed -eq 0 ]; then
+            rm -rf "$BACKUP_DIR"; mkdir -p "$BACKUP_DIR"
+            echo "$cur" > "$BACKUP_DIR/.commit"
+            cp "$manifest" "$BACKUP_DIR/.manifest"
         fi
         mkdir -p "$(dirname "$dst")" "$BACKUP_DIR/$(dirname "$dst")"
         [ -f "$dst" ] && cp -p "$dst" "$BACKUP_DIR$dst"
@@ -209,31 +229,49 @@ apply() {
     done < "$manifest"
 
     echo "$sha" > "$STATE_COMMIT"
-    echo "$cur" > "$BACKUP_DIR/.commit"
-
-    if [ "$RESTART_SERVICES" = "on" ] && [ ${#services[@]} -gt 0 ]; then
-        for s in $(printf '%s\n' "${services[@]}" | sort -u); do
-            systemctl is-enabled "$s" >/dev/null 2>&1 || continue
-            systemctl restart "$s" 2>/dev/null && log "  restarted $s" || log "  [WARN] restart $s failed"
-        done
-    fi
+    rm -f "$STATE_HOLD"
+    restart_changed "${services[@]}"
 
     log "[OK] update finished: $changed file(s) changed, now at ${sha:0:7} (v$(cat "$ROOT/opt/.ver" 2>/dev/null))"
     return $E_OK
 }
 
 rollback() {
-    local prev
+    local prev bad f dst svc failed=0 services=()
+    exec 9>"$LOCK"
+    if ! flock -w 60 9; then
+        log "[ERROR] another update is still running"
+        return $E_ERR
+    fi
     prev=$(cat "$BACKUP_DIR/.commit" 2>/dev/null)
-    if [ ! -d "$BACKUP_DIR" ] || [ -z "$(ls -A "$BACKUP_DIR" 2>/dev/null | grep -v '^\.commit$')" ]; then
+    bad=$(installed_commit)
+    if [ -z "$(find "$BACKUP_DIR" -type f ! -path "$BACKUP_DIR/.*" 2>/dev/null | head -n 1)" ]; then
         log "[ERROR] no backup to roll back to"
         return $E_ERR
     fi
-    (cd "$BACKUP_DIR" && find . -type f ! -name .commit -print0) | while IFS= read -r -d '' f; do
-        cp -p "$BACKUP_DIR/$f" "/${f#./}" && log "  restored /${f#./}"
-    done
-    [ -n "$prev" ] && echo "$prev" > "$STATE_COMMIT" || rm -f "$STATE_COMMIT"
+    while IFS= read -r -d '' f; do
+        dst="/${f#./}"
+        # Install under a new inode: bash may still be executing the old file.
+        if cp -p "$BACKUP_DIR/$f" "$dst.katsu-tmp" && mv -f "$dst.katsu-tmp" "$dst"; then
+            log "  restored $dst"
+            svc=$(awk -v d="${dst#"$ROOT"}" '$2 == d { print $4; exit }' "$BACKUP_DIR/.manifest" 2>/dev/null)
+            [ -n "$svc" ] && services+=("$svc")
+        else
+            log "  [ERROR] restore failed: $dst"
+            failed=1
+        fi
+    done < <(cd "$BACKUP_DIR" && find . -type f ! -path './.*' -print0)
+    if [ $failed -eq 1 ]; then
+        log "[ERROR] rollback incomplete, backup kept in $BACKUP_DIR"
+        return $E_ERR
+    fi
+    if [ -n "$prev" ]; then echo "$prev" > "$STATE_COMMIT"; else rm -f "$STATE_COMMIT"; fi
+    [ -n "$bad" ] && echo "$bad" > "$STATE_HOLD"
+    rm -rf "$BACKUP_DIR"
+    restart_changed "${services[@]}"
     log "[OK] rolled back to ${prev:0:7}"
+    [ -n "$bad" ] && log "[INFO] auto update skips ${bad:0:7} and resumes with the next commit"
+    return $E_OK
 }
 
 check() {
@@ -271,7 +309,7 @@ case "$1" in
     apply)     apply "$2" ;;
     auto)
         [ "$AUTO_UPDATE" = "on" ] || exit $E_OK
-        QUIET=1 apply ;;
+        AUTO_RUN=1 QUIET=1 apply ;;
     enable)    set_conf AUTO_UPDATE on;  AUTO_UPDATE=on;  write_cron; log "[INFO] auto update enabled (every $INTERVAL min)" ;;
     disable)   set_conf AUTO_UPDATE off; AUTO_UPDATE=off; write_cron; log "[INFO] auto update disabled" ;;
     interval)

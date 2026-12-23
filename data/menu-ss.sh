@@ -4,6 +4,10 @@ UI_LIB=/usr/local/lib/katsutun/ui.sh
 # shellcheck source=data/katsu-ui.sh
 . "$UI_LIB"
 ui_init
+XRAY_LIB=/usr/local/lib/katsutun/xray.sh
+[ -r "$XRAY_LIB" ] || { echo "KatsuTun Premium Xray library is missing. Run: katsu-update apply --force"; exit 1; }
+# shellcheck source=data/katsu-xray.sh
+. "$XRAY_LIB"
 red="$UI_BAD"; green="$UI_GOOD"; yell="$UI_WARN"; tyblue="$UI_ACCENT"
 # Legacy palette names used by the screens below now map onto the shared theme.
 NC="$UI_RESET"; RED="$UI_BAD"; GREEN="$UI_GOOD"; YELLOW="$UI_WARN"
@@ -19,7 +23,7 @@ ui_card_start
 tls="$(cat ~/log-install.txt | grep -w "Websocket Shadowsocks" | cut -d: -f2|sed 's/ //g')"
 until [[ $user =~ ^[a-zA-Z0-9_]+$ && ${CLIENT_EXISTS} == '0' ]]; do
 read -rp "   Input Username : " -e user
-if [ -z $user ]; then
+if [ -z "$user" ]; then
 ui_line "[Error] Username cannot be empty "
 ui_card_end
 echo ""
@@ -43,11 +47,21 @@ menu-ss
 cipher="aes-128-gcm"
 uuid=$(cat /proc/sys/kernel/random/uuid)
 read -p "   Expired (days): " masaaktif
-exp=`date -d "$masaaktif days" +"%Y-%m-%d"`
-sed -i '/#ssws$/a\## '"$user $exp"'\
-},{"password": "'""$uuid""'","method": "'""$cipher""'","email": "'""$user""'"' /etc/xray/config.json
-sed -i '/#ssgrpc$/a\## '"$user $exp"'\
-},{"password": "'""$uuid""'","method": "'""$cipher""'","email": "'""$user""'"' /etc/xray/config.json
+if ! xray_valid_days "$masaaktif"; then
+ui_line "[ERROR] Masa aktif harus angka 1-3650."
+ui_card_end
+echo ""
+ui_pause
+exec menu-ss
+fi
+exp=$(date -d "$masaaktif days" +"%Y-%m-%d")
+if ! xray_add ss "$user" "$exp" "$uuid" "$cipher"; then
+ui_line "[ERROR] Gagal menulis akun ke /etc/xray/config.json."
+ui_card_end
+echo ""
+ui_pause
+exec menu-ss
+fi
 echo $cipher:$uuid > /tmp/log
 shadowsocks_base64=$(cat /tmp/log)
 echo -n "${shadowsocks_base64}" | base64 > /tmp/log1
@@ -319,21 +333,27 @@ ui_line "${COLOR1}• ${WH}[${COLOR1}NOTE${WH}] Press any key to back on menu"
 ui_card_end
 ui_divider
 read -rp "   Input Username : " user
-if [ -z $user ]; then
+if [ -z "$user" ]; then
 menu-ss
 else
 read -p "   Expired (days): " masaaktif
-if [ -z $masaaktif ]; then
+if [ -z "$masaaktif" ]; then
 masaaktif="1"
 fi
-exp=$(grep -E "^## $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-now=$(date +%Y-%m-%d)
-d1=$(date -d "$exp" +%s)
-d2=$(date -d "$now" +%s)
-exp2=$(( (d1 - d2) / 86400 ))
-exp3=$(($exp2 + $masaaktif))
-exp4=`date -d "$exp3 days" +"%Y-%m-%d"`
-sed -i "/## $user/c\## $user $exp4" /etc/xray/config.json
+if ! xray_valid_days "$masaaktif"; then
+ui_line "[ERROR] Masa aktif harus angka 1-3650."
+ui_card_end
+echo ""
+ui_pause
+exec menu-ss
+fi
+if ! exp4=$(xray_renew '##' "$user" "$masaaktif"); then
+ui_line "[ERROR] User $user tidak ditemukan."
+ui_card_end
+echo ""
+ui_pause
+exec menu-ss
+fi
 systemctl restart xray > /dev/null 2>&1
 clear
 ui_title "RENEW SSWS USER"
@@ -371,11 +391,17 @@ ui_line "${COLOR1}• ${WH}[${COLOR1}NOTE${WH}]${NC} ${WH}Press any key to back 
 ui_card_end
 ui_divider
 read -rp "   Input Username : " user
-if [ -z $user ]; then
+if [ -z "$user" ]; then
 menu-ss
 else
-exp=$(grep -wE "^## $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-sed -i "/^## $user $exp/,/^},{/d" /etc/xray/config.json
+exp=$(xray_exp '##' "$user")
+if ! xray_del '##' "$user"; then
+ui_line "[ERROR] User $user tidak ditemukan."
+ui_card_end
+echo ""
+ui_pause
+exec menu-ss
+fi
 systemctl restart xray > /dev/null 2>&1
 rm -f "/home/vps/public_html/ss-ws/ss-${user}.txt" "/home/vps/public_html/ss-ws/ss-${user}-"*.txt
 clear

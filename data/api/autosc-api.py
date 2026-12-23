@@ -17,23 +17,25 @@ Design constraints:
 """
 
 import base64
+import contextlib
+import fcntl
+import grp
 import hashlib
 import hmac
 import json
 import os
+import pwd
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
 import threading
-import time
 import urllib.parse
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 CONFIG_JSON = "/etc/xray/config.json"
 SSH_LIST = "/etc/xray/ssh.txt"
@@ -41,11 +43,17 @@ DOMAIN_FILE = "/etc/xray/domain"
 LOG_INSTALL = "/root/log-install.txt"
 API_DIR = "/etc/autosc-api"
 KEYS_FILE = os.path.join(API_DIR, "keys.json")
+KEYS_LOCK_FILE = os.path.join(API_DIR, "keys.lock")
+# Shared with data/katsu-xray.sh so the menus, xp and the API never interleave.
+CONFIG_LOCK_FILE = "/run/katsutun-xray.lock"
+XRAY_GROUP = "www-data"  # group of the user xray.service runs as
 SETTINGS_FILE = os.path.join(API_DIR, "settings.json")
 OPENAPI_FILE = "/usr/local/lib/autosc-api/openapi.json"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{1,32}$")
 UUID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
+STRICT_UUID_RE = re.compile(r"[0-9A-Fa-f]{8}-?(?:[0-9A-Fa-f]{4}-?){3}[0-9A-Fa-f]{12}")
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 # Marker prefix and the anchor comments each protocol is inserted after.
 # These mirror data/menu-*.sh exactly; changing them desynchronises the menus.
@@ -70,6 +78,31 @@ class ApiError(Exception):
         self.status = status
         self.message = message
         self.detail = detail
+
+
+@contextlib.contextmanager
+def file_lock(thread_lock, path):
+    """Serialise threads of this process and other processes (menus, cron).
+
+    The menus import this module to manage keys, so a thread lock alone would
+    let a request write back the key list a menu has just changed.
+    """
+    with thread_lock:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+
+def config_lock():
+    return file_lock(_config_lock, CONFIG_LOCK_FILE)
+
+
+def keys_lock():
+    os.makedirs(API_DIR, exist_ok=True)
+    return file_lock(_keys_lock, KEYS_LOCK_FILE)
 
 
 def read_file(path, default=""):
@@ -121,7 +154,8 @@ def days_left(date_str):
 
 
 def validate_username(user):
-    if not user or not USERNAME_RE.match(user):
+    # fullmatch: "$" alone would accept a trailing newline.
+    if not isinstance(user, str) or not USERNAME_RE.fullmatch(user):
         raise ApiError(
             400,
             "invalid username",
@@ -140,12 +174,28 @@ def validate_days(value):
     return days
 
 
-def validate_uuid(value):
+def validate_password(value):
+    """chpasswd reads one "user:password" per line, so a newline in the
+    password would set the password of any other account, including root."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ApiError(400, "invalid password", "password is required and must be a string")
+    value = str(value)
+    if not value or len(value) > 128:
+        raise ApiError(400, "invalid password", "password is required, max 128 characters")
+    if CONTROL_RE.search(value):
+        raise ApiError(400, "invalid password", "password must not contain control characters")
+    return value
+
+
+def validate_uuid(value, proto=None):
     if value is None or value == "":
         return None
     value = str(value)
-    if not UUID_RE.match(value):
+    if not UUID_RE.fullmatch(value):
         raise ApiError(400, "invalid uuid/password", "must be 1-64 characters of A-Za-z0-9 . _ ~ -")
+    # Xray rejects the whole config over one bad id, taking every account down.
+    if proto in ("vmess", "vless") and len(value) > 30 and not STRICT_UUID_RE.fullmatch(value):
+        raise ApiError(400, "invalid uuid", "must be a UUID or at most 30 characters")
     return value
 
 
@@ -189,7 +239,7 @@ def create_key(name, scopes=None):
         "last_used": None,
         "revoked": False,
     }
-    with _keys_lock:
+    with keys_lock():
         keys = _load_keys()
         keys.append(entry)
         _save_keys(keys)
@@ -206,7 +256,7 @@ def require_scope(entry, required):
 
 
 def revoke_key(key_id):
-    with _keys_lock:
+    with keys_lock():
         keys = _load_keys()
         for entry in keys:
             if entry.get("id") == key_id or entry.get("name") == key_id:
@@ -217,7 +267,7 @@ def revoke_key(key_id):
 
 
 def delete_key(key_id):
-    with _keys_lock:
+    with keys_lock():
         keys = _load_keys()
         remaining = [e for e in keys if e.get("id") != key_id and e.get("name") != key_id]
         if len(remaining) == len(keys):
@@ -235,7 +285,7 @@ def authenticate(raw_key):
     if not raw_key:
         return None
     digest = hash_key(raw_key)
-    with _keys_lock:
+    with keys_lock():
         keys = _load_keys()
         matched = None
         for entry in keys:
@@ -262,15 +312,60 @@ def _read_config_lines():
 
 
 def _write_config_lines(lines):
+    """Replace the config atomically, keeping owner and mode.
+
+    xray.service runs as www-data: a root:root 0640 file stops it from starting.
+    """
+    info = os.stat(CONFIG_JSON)
     tmp = CONFIG_JSON + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
-    shutil.copymode(CONFIG_JSON, tmp)
-    os.replace(tmp, CONFIG_JSON)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
+        os.chown(tmp, info.st_uid, info.st_gid)
+        os.chmod(tmp, info.st_mode & 0o7777)
+        os.replace(tmp, CONFIG_JSON)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+
+
+def repair_config_owner():
+    """Undo the root:root ownership API versions before 1.0.1 left behind.
+
+    Returns True when the file was changed and xray needs a restart.
+    """
+    try:
+        info = os.stat(CONFIG_JSON)
+        gid = grp.getgrnam(XRAY_GROUP).gr_gid
+    except (OSError, KeyError):
+        return False
+    if info.st_uid != 0 or info.st_gid != 0 or info.st_mode & 0o004:
+        return False
+    os.chown(CONFIG_JSON, 0, gid)
+    os.chmod(CONFIG_JSON, 0o640)
+    return True
 
 
 def restart_xray():
-    subprocess.run(["systemctl", "restart", "xray"], capture_output=True, text=True)
+    """Restart xray; raise when it does not come back.
+
+    Many calls in a short time trip systemd's start limit, which leaves the unit
+    failed, so clear that state and try once more before reporting an error.
+    """
+    proc = subprocess.run(["systemctl", "restart", "xray"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        subprocess.run(["systemctl", "reset-failed", "xray"], capture_output=True)
+        proc = subprocess.run(["systemctl", "restart", "xray"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise ApiError(
+            500,
+            "change saved but xray failed to restart",
+            (proc.stderr or proc.stdout or "").strip()[:300] or "check: journalctl -u xray",
+        )
 
 
 def list_xray_users(proto):
@@ -310,7 +405,7 @@ def add_xray_user(proto, user, uuid, days, cipher="aes-128-gcm"):
     spec = PROTOCOLS[proto]
     exp = expiry_date(days)
 
-    with _config_lock:
+    with config_lock():
         if xray_user_exists(proto, user):
             raise ApiError(409, "user already exists", "%s user %s" % (proto, user))
 
@@ -342,7 +437,7 @@ def delete_xray_user(proto, user):
     spec = PROTOCOLS[proto]
     marker_prefix = spec["marker"] + " " + user + " "
 
-    with _config_lock:
+    with config_lock():
         lines = _read_config_lines()
         out = []
         removed = 0
@@ -373,7 +468,7 @@ def renew_xray_user(proto, user, days):
     marker_prefix = spec["marker"] + " " + user + " "
     exp = expiry_date(days)
 
-    with _config_lock:
+    with config_lock():
         lines = _read_config_lines()
         found = 0
         for index, line in enumerate(lines):
@@ -510,9 +605,19 @@ def add_ssh_user(user, password, days):
     return exp
 
 
-def delete_ssh_user(user):
-    if not ssh_user_exists(user):
+def require_managed_ssh_user(user):
+    """Only touch accounts this panel created, never root or a system user."""
+    try:
+        uid = pwd.getpwnam(user).pw_uid
+    except KeyError:
         raise ApiError(404, "user not found", "ssh user %s" % user)
+    listed = user in [line.strip() for line in read_file(SSH_LIST).splitlines()]
+    if uid < 1000 or not listed:
+        raise ApiError(403, "not a managed ssh account", "%s is not listed in %s" % (user, SSH_LIST))
+
+
+def delete_ssh_user(user):
+    require_managed_ssh_user(user)
     subprocess.run(["pkill", "-u", user], capture_output=True)
     run(["userdel", "-f", user], check=False)
 
@@ -525,8 +630,7 @@ def delete_ssh_user(user):
 
 
 def renew_ssh_user(user, days):
-    if not ssh_user_exists(user):
-        raise ApiError(404, "user not found", "ssh user %s" % user)
+    require_managed_ssh_user(user)
     exp = expiry_date(days)
     run(["usermod", "-e", exp, user])
     return exp
@@ -666,13 +770,11 @@ def handle_account_create(proto, body):
     days = validate_days(body.get("expired", body.get("days")))
 
     if proto == "ssh":
-        password = body.get("password")
-        if not password or len(str(password)) > 128:
-            raise ApiError(400, "invalid password", "password is required, max 128 characters")
-        exp = add_ssh_user(user, str(password), days)
-        return ssh_connection_info(user, str(password), exp)
+        password = validate_password(body.get("password"))
+        exp = add_ssh_user(user, password, days)
+        return ssh_connection_info(user, password, exp)
 
-    uuid = validate_uuid(body.get("uuid") or body.get("password"))
+    uuid = validate_uuid(body.get("uuid") or body.get("password"), proto)
     if not uuid:
         uuid = read_file("/proc/sys/kernel/random/uuid")
     cipher = body.get("method", "aes-128-gcm")
@@ -740,9 +842,14 @@ def dispatch(method, path, body, key_entry):
             return 200, {"keys": list_keys()}
         if len(parts) == 1 and method == "POST":
             name = str(body.get("name") or "unnamed")[:64]
-            scopes = body.get("scopes") or ["*"]
-            if not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes):
-                raise ApiError(400, "invalid scopes", "scopes must be an array of strings")
+            own = key_entry.get("scopes") or []
+            scopes = body.get("scopes")
+            if scopes is None:
+                scopes = list(own)
+            if not isinstance(scopes, list) or not scopes or not all(isinstance(s, str) for s in scopes):
+                raise ApiError(400, "invalid scopes", "scopes must be a non-empty array of strings")
+            if "*" not in own and not set(scopes) <= set(own):
+                raise ApiError(403, "forbidden", "a key cannot grant scopes it does not have")
             return 201, create_key(name, scopes)
         if len(parts) == 2 and method == "DELETE":
             if delete_key(parts[1]):
@@ -888,6 +995,12 @@ def main():
 
     os.makedirs(API_DIR, exist_ok=True)
     os.chmod(API_DIR, 0o700)
+    if repair_config_owner():
+        print("fixed ownership of %s" % CONFIG_JSON)
+        try:
+            restart_xray()
+        except ApiError as exc:
+            print("%s: %s" % (exc.message, exc.detail))
 
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True

@@ -66,6 +66,7 @@ class MenuScreens(unittest.TestCase):
 
     def render(self, name, columns):
         (self.root / "usr/local/lib/katsutun/ui.sh").write_text(self.redirected(ROOT / "data/katsu-ui.sh"))
+        (self.root / "usr/local/lib/katsutun/xray.sh").write_text(self.redirected(ROOT / "data/katsu-xray.sh"))
         dashboard = self.root / "bin/katsu-dashboard"
         dashboard.write_text((ROOT / "data/dashboard.py").read_text())
         dashboard.chmod(0o755)

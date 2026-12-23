@@ -4,6 +4,7 @@ import threading
 import select
 import sys
 import getopt
+import os
 import time
 
 # Listen
@@ -19,6 +20,8 @@ PASS = ''
 # CONST
 BUFLEN = 4096 * 4
 TIMEOUT = 300
+# Client that connects but never sends its request must not hold a socket forever.
+HANDSHAKE_TIMEOUT = 30
 DEFAULT_HOST = '127.0.0.1:69'
 ALLOWED_HOSTS = ('127.0.0.1', 'localhost')
 ALLOWED_PORTS = (22, 69, 109, 110, 143, 50000)
@@ -40,7 +43,7 @@ class Server(threading.Thread):
         self.soc.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.soc.settimeout(2)
         self.soc.bind((self.host, self.port))
-        self.soc.listen(0)
+        self.soc.listen(128)
         self.running = True
 
         try:
@@ -50,10 +53,21 @@ class Server(threading.Thread):
                     c.setblocking(True)
                 except socket.timeout:
                     continue
+                except OSError as e:
+                    # EMFILE, ECONNABORTED, ...: one failed accept must not end
+                    # the service. Back off so finished connections free sockets.
+                    self.printLog('accept error: ' + str(e))
+                    time.sleep(0.5)
+                    continue
 
                 conn = ConnectionHandler(c, self, addr)
-                conn.start()
                 self.addConn(conn)
+                try:
+                    conn.start()
+                except RuntimeError as e:
+                    self.printLog('thread error: ' + str(e))
+                    self.removeConn(conn)
+                    conn.close()
         finally:
             self.running = False
             self.soc.close()
@@ -90,28 +104,29 @@ class ConnectionHandler(threading.Thread):
         self.method = None
         self.log = 'Connection: ' + str(addr)
 
-    def close(self):
+    @staticmethod
+    def closeSocket(soc):
+        # shutdown() fails on an unconnected socket; close() must still run.
         try:
-            if not self.clientClosed:
-                self.client.shutdown(socket.SHUT_RDWR)
-                self.client.close()
-        except Exception:
+            soc.shutdown(socket.SHUT_RDWR)
+        except OSError:
             pass
-        finally:
-            self.clientClosed = True
+        soc.close()
 
-        try:
-            if not self.targetClosed:
-                self.target.shutdown(socket.SHUT_RDWR)
-                self.target.close()
-        except Exception:
-            pass
-        finally:
+    def close(self):
+        if not self.clientClosed:
+            self.clientClosed = True
+            self.closeSocket(self.client)
+        if not self.targetClosed:
             self.targetClosed = True
+            self.closeSocket(self.target)
 
     def run(self):
         try:
+            self.client.settimeout(HANDSHAKE_TIMEOUT)
             self.client_buffer = self.client.recv(BUFLEN).decode('latin-1')
+            if not self.client_buffer:
+                return
 
             hostPort = self.findHeader(self.client_buffer, 'X-Real-Host')
 
@@ -122,6 +137,7 @@ class ConnectionHandler(threading.Thread):
 
             if split != '':
                 self.client.recv(BUFLEN)
+            self.client.settimeout(None)
 
             if hostPort != '':
                 passwd = self.findHeader(self.client_buffer, 'X-Pass')
@@ -262,6 +278,11 @@ def main():
     while True:
         try:
             time.sleep(2)
+            if not server.is_alive():
+                # Bind failure or crashed listener: exit so systemd restarts us.
+                print('Listener stopped, exiting')
+                sys.stdout.flush()
+                os._exit(1)
         except KeyboardInterrupt:
             print('Stopping...')
             server.close()

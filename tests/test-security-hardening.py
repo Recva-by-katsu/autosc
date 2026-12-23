@@ -140,7 +140,7 @@ class SecurityHardeningTests(unittest.TestCase):
         xp = (ROOT / "data/xp.sh").read_text()
         res = subprocess.run(["bash", "-n", str(ROOT / "data/xp.sh")], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("^## ", xp)
+        self.assertIn("'##'", xp)
         self.assertIn('pkill -KILL -u "$username"', xp)
         self.assertIn("/etc/xray/ssh.txt", xp)
 
